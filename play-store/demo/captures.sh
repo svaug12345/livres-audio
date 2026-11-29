@@ -22,9 +22,10 @@ mkdir -p "$SORTIE"
 # ---------- 1. Données de démonstration ----------
 python3 "$DEMO/preparer.py" /tmp/demo
 mkdir -p /tmp/demo/audio
+# Un MP3 de silence (-nostdin : sinon ffmpeg lit la liste des chapitres à la place de la boucle)
 # Un MP3 de silence par chapitre du livre en cours, à la bonne durée (8 kb/s : quelques Mo en tout)
 while IFS='|' read -r nom secondes; do
-  ffmpeg -loglevel error -y -f lavfi -i anullsrc=r=8000:cl=mono -t "$secondes" -b:a 8k "/tmp/demo/audio/$nom"
+  ffmpeg -nostdin -loglevel error -y -f lavfi -i anullsrc=r=8000:cl=mono -t "$secondes" -b:a 8k "/tmp/demo/audio/$nom"
 done < /tmp/demo/pistes.txt
 
 # ---------- Petits outils ----------
@@ -36,8 +37,9 @@ photo() {   # photo <nom> : capture l'écran en PNG
 toucher() { # toucher <identifiant ou texte:…> : appuie sur un élément de l'écran
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null
   adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
-  # shellcheck disable=SC2046
-  adb shell input tap $(python3 "$DEMO/toucher.py" /tmp/ui.xml "$1")
+  local xy
+  xy=$(python3 "$DEMO/toucher.py" /tmp/ui.xml "$1")   # échoue (et arrête le script) si l'élément manque
+  adb shell input tap $xy
 }
 
 # ---------- 2. Installation et copie de la démo ----------
@@ -56,11 +58,8 @@ adb shell input keyevent 82              # déverrouille l'écran
 adb install -r -g "$APK"                 # -g : accorde d'office les autorisations (notifications)
 adb shell cmd uimode night yes           # thème sombre, comme l'appli
 
-# Premier lancement pour que l'appli crée ses dossiers, puis on l'arrête
-adb shell am start -W -n $PKG/.MainActivity
-sleep 4
-adb shell am force-stop $PKG
-
+# Pas de premier lancement « à vide » : l'appli ouvrirait le sélecteur de dossier d'Android.
+# Son dossier privé existe dès l'installation ; on y crée nous-mêmes files/ et shared_prefs/.
 adb shell mkdir -p $DATA/files/covers $DATA/files/demo/phare-des-brumes $DATA/shared_prefs
 adb push "$DEMO/couvertures/." $DATA/files/covers/
 adb push /tmp/demo/audio/. $DATA/files/demo/phare-des-brumes/
