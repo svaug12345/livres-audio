@@ -102,6 +102,34 @@ object BookActions {
         }
     }
 
+    /**
+     * Fenêtre pour taper une question, puis réponse de l'IA.
+     * index / positionMs = où on en est (pour éviter les spoilers).
+     */
+    fun askQuestion(a: Activity, book: Book, index: Int, positionMs: Long) {
+        val input = EditText(a).apply {
+            hint = "Ex. : Qui est ce personnage ? Que s'est-il passé avec… ?"
+            minLines = 2
+        }
+        val box = FrameLayout(a).apply {
+            val p = Ui.dp(a, 20)
+            setPadding(p, 0, p, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(a)
+            .setTitle("Question à l'IA")
+            .setView(box)
+            .setPositiveButton("Demander") { _, _ ->
+                val q = input.text.toString().trim()
+                if (q.isNotEmpty()) askAi(a, "L'IA réfléchit…", q) {
+                    Claude.question(a, book, Store.category(a, book), index, positionMs, q)
+                }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+        input.requestFocus()
+    }
+
     fun recommend(a: Activity, book: Book?) =
         askAi(a, "L'IA réfléchit…", "Que écouter ensuite ?") { Claude.recommend(a, book) }
 }

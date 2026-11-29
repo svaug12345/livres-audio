@@ -74,11 +74,11 @@ object OptionsSheet {
         val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(a)
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 24))
+            setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 16))
         }
         // Titre (nom du livre)
-        box.addView(Ui.text(a, title, 18, R.color.text, bold = true).apply {
-            setPadding(Ui.dp(a, 20), Ui.dp(a, 8), Ui.dp(a, 20), Ui.dp(a, 4))
+        box.addView(Ui.text(a, title, 16, R.color.text, bold = true).apply {
+            setPadding(Ui.dp(a, 20), Ui.dp(a, 6), Ui.dp(a, 20), Ui.dp(a, 2))
             maxLines = 2
         })
         // Fond "qui réagit au toucher" standard d'Android
@@ -90,16 +90,16 @@ object OptionsSheet {
             if (i > 0) box.addView(android.view.View(a).apply {
                 setBackgroundColor(ContextCompat.getColor(a, R.color.track))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 1)).apply {
-                topMargin = Ui.dp(a, 6); bottomMargin = Ui.dp(a, 2)
+                topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 0)
             })
             // Petit titre du groupe, en capitales
-            box.addView(Ui.text(a, name.uppercase(), 12, R.color.accent, bold = true).apply {
+            box.addView(Ui.text(a, name.uppercase(), 11, R.color.accent, bold = true).apply {
                 letterSpacing = 0.08f
-                setPadding(Ui.dp(a, 20), Ui.dp(a, 10), Ui.dp(a, 20), Ui.dp(a, 4))
+                setPadding(Ui.dp(a, 20), Ui.dp(a, 6), Ui.dp(a, 20), Ui.dp(a, 0))
             })
             opts.forEach { o ->
-                box.addView(Ui.text(a, o.label, 16, R.color.text).apply {
-                    setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12))
+                box.addView(Ui.text(a, o.label, 15, R.color.text).apply {
+                    setPadding(Ui.dp(a, 20), Ui.dp(a, 7), Ui.dp(a, 20), Ui.dp(a, 7))
                     setBackgroundResource(ripple)
                     setOnClickListener { dlg.dismiss(); o.action() }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

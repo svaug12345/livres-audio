@@ -302,6 +302,7 @@ class MainActivity : AppCompatActivity() {
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
             groups += "IA" to listOf(
+                Opt("💬  Poser une question") { BookActions.askQuestion(this, bk, index, pos) },
                 Opt("📖  Résumé de ce que j'ai écouté") { summary(bk, index, pos, whole = true) },
                 Opt("🔖  Résumé du dernier chapitre") { summary(bk, index, pos, whole = false) },
                 Opt("👥  Personnages") {

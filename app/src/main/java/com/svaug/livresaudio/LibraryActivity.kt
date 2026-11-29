@@ -181,6 +181,10 @@ class LibraryActivity : AppCompatActivity() {
             ),
             "Présentation" to BookActions.presentation(this, book, refresh),
             "IA" to listOf(
+                Opt("💬  Poser une question") {
+                    val p = Store.progress(this, book.id)
+                    BookActions.askQuestion(this, book, p.index, p.position)
+                },
                 Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, book) },
             ),
             "Suivi" to BookActions.tracking(this, book, refresh),

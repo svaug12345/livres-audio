@@ -103,6 +103,24 @@ object Claude {
         return ask(ctx, prompt, 1500)
     }
 
+    /**
+     * Question libre sur le livre ("Qui est ce personnage ?", "Pourquoi a-t-il fait ça ?"…).
+     * L'IA sait où on en est et ne dévoile pas la suite, sauf si la question le demande clairement.
+     */
+    fun question(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, q: String): String {
+        val current = book.tracks.getOrNull(index)?.name ?: "début"
+        val prompt = """
+            J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
+            J'en suis au fichier « $current » (${index + 1} sur ${book.tracks.size}), à ${formatTime(positionMs)}.
+            Ma question : $q
+            Réponds en t'appuyant sur ce que tu sais de cette œuvre, sans rien dévoiler de ce qui se passe
+            après l'endroit où j'en suis (sauf si ma question le demande explicitement).
+            Si tu ne sais pas, dis-le simplement au lieu d'inventer.
+            Réponds en français, en texte simple sans markdown (ni étoiles ni #), assez court.
+        """.trimIndent()
+        return ask(ctx, prompt, 1200)
+    }
+
     /** Personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite. */
     fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int): List<Character> {
         val track = book.tracks.getOrNull(trackIndex)?.name ?: "début"
