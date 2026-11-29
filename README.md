@@ -17,6 +17,14 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Verrouillage de l'écran (pour la poche)
 - Appui long sur un livre : reprendre ou recommencer
 
+## Nouveautés v1.1.0
+- Couleurs de la charte SV (icône teal #0f7c7b)
+- Bibliothèque en cartes, onglets En cours / Nouveaux / Terminés / Tous / Masqués
+- Changer la couverture : Google Images intégré (appui long sur l'image) ou galerie
+- Temps restant dans le livre (ajusté à la vitesse) et durée totale
+- Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
+- Masquer un livre, compteur de lectures complètes (« Lu 2× »)
+
 ## Compilation
 GitHub Actions compile l'APK à chaque push sur `main` et le publie dans **Releases**.
 ⚠️ Augmenter `versionCode` / `versionName` dans `app/build.gradle.kts` à chaque mise à jour.
@@ -30,3 +38,4 @@ GitHub Actions compile l'APK à chaque push sur `main` et le publie dans **Relea
 | `Library.kt` | analyse des dossiers, tri naturel |
 | `Models.kt` | livre, progression, sauvegarde, minuteur |
 | `Covers.kt` | chargement des jaquettes |
+| `CoverSearchActivity.kt` | recherche de couverture (Google Images) |

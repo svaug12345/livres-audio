@@ -38,14 +38,16 @@ object Library {
             books = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val t = o.getJSONArray("tracks")
+                val id = o.getString("id")
                 Book(
-                    id = o.getString("id"),
+                    id = id,
                     title = o.getString("title"),
-                    cover = if (o.isNull("cover")) null else o.getString("cover"),
+                    autoCover = if (o.isNull("cover")) null else o.getString("cover"),
                     tracks = (0 until t.length()).map { j ->
                         val to = t.getJSONObject(j)
-                        Track(to.getString("u"), to.getString("n"))
+                        Track(to.getString("u"), to.getString("n"), to.optLong("d"))
                     },
+                    customCover = Store.customCover(ctx, id),
                 )
             }
         } catch (e: Exception) {
@@ -59,17 +61,87 @@ object Library {
         return books.firstOrNull { it.id == id }
     }
 
+    @Synchronized
     private fun save(ctx: Context) {
         val arr = JSONArray()
         for (b in books) {
             val t = JSONArray()
-            b.tracks.forEach { t.put(JSONObject().put("u", it.uri).put("n", it.name)) }
+            b.tracks.forEach { t.put(JSONObject().put("u", it.uri).put("n", it.name).put("d", it.duration)) }
             arr.put(
                 JSONObject().put("id", b.id).put("title", b.title)
-                    .put("cover", b.cover ?: JSONObject.NULL).put("tracks", t)
+                    .put("cover", b.autoCover ?: JSONObject.NULL).put("tracks", t)
             )
         }
         file(ctx).writeText(arr.toString())
+    }
+
+    /** Remplace un livre dans la liste (la liste elle-même n'est jamais modifiée sur place). */
+    @Synchronized
+    private fun replace(ctx: Context, id: String, change: (Book) -> Book) {
+        books = books.map { if (it.id == id) change(it) else it }
+        save(ctx)
+    }
+
+    /** Change la couverture d'un livre (null = revenir à celle du dossier). */
+    fun setCover(ctx: Context, id: String, uri: String?) {
+        Store.setCustomCover(ctx, id, uri)
+        replace(ctx, id) { it.copy(customCover = uri) }
+    }
+
+    /** Le lecteur connaît la durée d'un fichier : on la note si on ne l'avait pas. */
+    fun learnDuration(ctx: Context, id: String, index: Int, duration: Long) {
+        val b = find(ctx, id) ?: return
+        if (duration <= 0 || index !in b.tracks.indices || b.tracks[index].duration > 0) return
+        replace(ctx, id) { bk ->
+            bk.copy(tracks = bk.tracks.mapIndexed { i, t -> if (i == index) t.copy(duration = duration) else t })
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Calcul des durées en arrière-plan (pour afficher le temps restant)
+    // ------------------------------------------------------------------
+
+    @Volatile private var computing = false
+
+    /**
+     * Lit la durée de chaque fichier qui ne l'a pas encore (MediaMetadataRetriever
+     * lit juste l'en-tête du fichier). Livre en cours d'abord. Une seule tâche à la fois.
+     * onBookDone est appelé (dans le fil secondaire) après chaque livre complété.
+     */
+    fun computeDurationsAsync(ctx: Context, onBookDone: () -> Unit) {
+        if (computing) return
+        computing = true
+        val app = ctx.applicationContext
+        Thread {
+            try {
+                load(app)
+                val current = Store.currentBookId(app)
+                val todo = books.filter { b -> b.tracks.any { it.duration <= 0 } }
+                    .sortedBy { if (it.id == current) 0 else 1 }
+                for (b in todo) {
+                    val durations = b.tracks.map { t -> if (t.duration > 0) t.duration else readDuration(app, t.uri) }
+                    replace(app, b.id) { bk ->
+                        if (bk.tracks.size != durations.size) bk
+                        else bk.copy(tracks = bk.tracks.mapIndexed { i, t -> t.copy(duration = durations[i]) })
+                    }
+                    onBookDone()
+                }
+            } finally {
+                computing = false
+            }
+        }.start()
+    }
+
+    private fun readDuration(ctx: Context, uri: String): Long {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(ctx, Uri.parse(uri))
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+        } catch (e: Exception) {
+            0
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
     }
 
     // ------------------------------------------------------------------
@@ -148,7 +220,7 @@ object Library {
         // Tri "naturel" : 2 avant 10, S04E05 avant S04E10
         val sorted = tracks.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }.map { it.second }
         val cover = pickImage(images) ?: embeddedCover(ctx, id, sorted.first())
-        return Book(id, title, cover, sorted)
+        return Book(id, title, cover, sorted, Store.customCover(ctx, id))
     }
 
     /** Analyse complète du dossier racine : chaque sous-dossier contenant de l'audio = un livre. */
@@ -181,7 +253,13 @@ object Library {
             result += makeBook(ctx, tree.toString(), rootName, looseTracks, looseImages)
         }
 
-        books = result.sortedWith { a, b -> NaturalOrder.compare(a.title, b.title) }
+        // On garde les durées déjà connues (fichiers identiques = même adresse)
+        load(ctx)
+        val known = books.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
+        val merged = result.map { b ->
+            b.copy(tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t })
+        }
+        books = merged.sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
         loaded = true
         save(ctx)
         return books

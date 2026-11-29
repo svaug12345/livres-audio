@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Couleurs de la charte SV (thème sombre) -->
 <resources>
-    <color name="bg">#FF0E1012</color>          <!-- fond quasi noir -->
-    <color name="surface">#FF1A1D21</color>     <!-- fond des lignes sélectionnées -->
-    <color name="accent">#FF4FC3F7</color>      <!-- bleu clair (barres, curseur) -->
-    <color name="text">#FFE6E6E6</color>
-    <color name="muted">#FF9AA0A6</color>
-    <color name="track">#FF3A3F45</color>       <!-- partie non remplie des barres -->
+    <color name="bg">#FF0E1A1C</color>          <!-- surface -->
+    <color name="surface">#FF152427</color>     <!-- surface-raised : cartes -->
+    <color name="track">#FF26393C</color>       <!-- line : filets, fond des barres -->
+    <color name="text">#FFE6F1F1</color>        <!-- ink -->
+    <color name="muted">#FF9DB3B5</color>       <!-- ink-muted -->
+    <color name="accent">#FF3CC2B8</color>      <!-- teal (marque) -->
+    <color name="onAccent">#FF062022</color>    <!-- on-teal : icônes posées sur le teal -->
+    <color name="tealSoft">#FF1C4245</color>    <!-- teal-soft : sélection, badges -->
+    <color name="tealIcon">#FF0F7C7B</color>    <!-- teal clair : fond de l'icône d'appli -->
 </resources>

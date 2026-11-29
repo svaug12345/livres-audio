@@ -1,3 +1,4 @@
+<!-- Fond de l'icône : teal de la charte SV -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:startColor="#FF0288D1" android:endColor="#FF4FC3F7" android:angle="45"/>
+    <solid android:color="@color/tealIcon"/>
 </shape>

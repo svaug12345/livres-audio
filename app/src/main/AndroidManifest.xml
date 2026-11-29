@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Empêche le téléphone de s'endormir en pleine lecture écran éteint -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Recherche de couvertures sur Google Images -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"
@@ -31,6 +33,12 @@
         <activity
             android:name=".LibraryActivity"
             android:exported="false" />
+
+        <!-- Recherche de couverture (Google Images intégré) -->
+        <activity
+            android:name=".CoverSearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Le service qui joue l'audio, même appli fermée ou écran éteint -->
         <service

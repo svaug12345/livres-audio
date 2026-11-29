@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
+        SleepTimer.init(this)
         setupButtons()
     }
 
@@ -116,6 +117,10 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAll()
         ui.post(tickUi)
+        // Calcule en arrière-plan les durées manquantes (pour le temps restant du livre)
+        Library.computeDurationsAsync(this) {
+            runOnUiThread { book = Library.find(this, book?.id); updatePosition() }
+        }
     }
 
     /** Ré-affiche tout quand l'état du lecteur change (piste, lecture/pause, vitesse…). */
@@ -155,8 +160,8 @@ class MainActivity : AppCompatActivity() {
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.name)               // affiché dans la notification
-                        .setArtist(bk.title)
-                        .setAlbumTitle(bk.title)
+                        .setArtist(bk.displayTitle)
+                        .setAlbumTitle(bk.displayTitle)
                         .setArtworkUri(artwork)         // jaquette dans la notification / écran verrouillé
                         .build()
                 )
@@ -255,7 +260,7 @@ class MainActivity : AppCompatActivity() {
         val bk = book ?: return
         val names = bk.tracks.map { it.name }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(bk.title)
+            .setTitle(bk.displayTitle)
             .setSingleChoiceItems(names, c.currentMediaItemIndex) { d, which ->
                 c.seekTo(which, 0)
                 c.play()
@@ -279,20 +284,31 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Minuteur : la durée choisie est mémorisée et relancée à chaque lecture.
+     * Secouer le téléphone relance le décompte (bip si on était dans la dernière minute).
+     */
     private fun showTimerDialog() {
         val minutes = intArrayOf(5, 10, 15, 20, 30, 45, 60, 90)
         val labels = mutableListOf("Désactiver")
         labels += minutes.map { "$it min" }
         labels += "Fin du fichier en cours"
+        val checked = when {
+            SleepTimer.endOfTrack -> labels.size - 1
+            SleepTimer.armedMinutes > 0 -> minutes.indexOf(SleepTimer.armedMinutes).let { if (it >= 0) it + 1 else -1 }
+            else -> 0
+        }
+        val playing = controller?.playWhenReady == true
         AlertDialog.Builder(this)
-            .setTitle("Minuteur de sommeil")
-            .setItems(labels.toTypedArray()) { _, which ->
+            .setTitle("Minuteur (relancé à chaque lecture, secouer = relancer)")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
                 when (which) {
-                    0 -> SleepTimer.cancel()
-                    labels.size - 1 -> SleepTimer.startEndOfTrack()
-                    else -> SleepTimer.start(minutes[which - 1])
+                    0 -> SleepTimer.disarm(this)
+                    labels.size - 1 -> SleepTimer.armEndOfTrack(this)
+                    else -> SleepTimer.arm(this, minutes[which - 1], playing)
                 }
                 updateTimerLabel()
+                d.dismiss()
             }
             .show()
     }
@@ -332,7 +348,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshAll() {
         val c = controller
         val bk = book
-        b.txtBook.text = bk?.title ?: "Aucun livre — touche ☰ pour choisir"
+        b.txtBook.text = bk?.displayTitle ?: "Aucun livre — touche ☰ pour choisir"
         if (b.cover.tag != "${bk?.cover}@1000") {          // ne recharge la jaquette que si elle change
             Covers.load(this, bk?.cover, b.cover, 1000)
             Covers.load(this, bk?.cover, b.bgCover, 200)
@@ -368,12 +384,21 @@ class MainActivity : AppCompatActivity() {
         if (bk != null && c.mediaItemCount > 0) {
             val p = Progress(c.currentMediaItemIndex, pos, dur, finished = c.playbackState == Player.STATE_ENDED)
             val n = bk.tracks.size
-            b.bookProgress.progress = (p.fraction(n) * 1000).toInt()
+            b.bookProgress.progress = (bk.fraction(p) * 1000).toInt()
             val done = if (p.finished) n.toDouble() else p.filesDone()
             b.txtFiles.text = String.format(Locale.FRANCE, "Lecture %.1f de %d fichiers", done, n)
+            // Temps restant dans le livre, ajusté à la vitesse de lecture
+            val left = bk.remainingMs(p)
+            val speed = c.playbackParameters.speed
+            b.txtBookLeft.text = when {
+                left < 0 -> "Calcul de la durée du livre…"
+                kotlin.math.abs(speed - 1f) < 0.01f -> "Reste ${formatHours(left)} sur ${formatHours(bk.totalMs)}"
+                else -> "Reste ${formatHours((left / speed).toLong())} à ${speedLabel(speed)} (${formatHours(left)} à 1x)"
+            }
         } else {
             b.bookProgress.progress = 0
             b.txtFiles.text = ""
+            b.txtBookLeft.text = ""
         }
     }
 
@@ -383,14 +408,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTimerLabel() {
+        // En cours : temps restant ; en attente de lecture : durée mémorisée
         b.txtTimer.text = when {
             SleepTimer.endAt > 0 -> formatTime(SleepTimer.remainingMs())
             SleepTimer.endOfTrack -> "fin fichier"
+            SleepTimer.armedMinutes > 0 -> "${SleepTimer.armedMinutes} min"
             else -> ""
         }
-        b.btnTimer.setColorFilter(
-            ContextCompat.getColor(this, if (SleepTimer.endAt > 0 || SleepTimer.endOfTrack) R.color.accent else R.color.text)
-        )
+        val active = SleepTimer.endAt > 0 || SleepTimer.endOfTrack || SleepTimer.armedMinutes > 0
+        b.btnTimer.setColorFilter(ContextCompat.getColor(this, if (active) R.color.accent else R.color.text))
     }
 
     /** 1.0 → "1.0x", 1.25 → "1.25x" (2 décimales seulement si nécessaire). */

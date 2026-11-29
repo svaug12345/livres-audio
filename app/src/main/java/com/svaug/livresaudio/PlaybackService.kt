@@ -2,6 +2,12 @@ package com.svaug.livresaudio
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,6 +21,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.sqrt
 
 /**
  * Le service qui joue vraiment l'audio. Il continue quand l'appli est fermée
@@ -36,6 +43,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        SleepTimer.init(this)
         player = ExoPlayer.Builder(this)
             // "SPEECH" : profil voix ; true = gère le focus audio (se met en pause pendant un appel, un GPS…)
             .setAudioAttributes(
@@ -103,6 +111,11 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED) save()
+            // Fichier prêt : on connaît sa durée exacte, on la note pour le temps restant
+            if (state == Player.STATE_READY) {
+                val id = currentBookId() ?: return
+                Library.learnDuration(this@PlaybackService, id, player.currentMediaItemIndex, player.duration)
+            }
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = save()
@@ -112,6 +125,15 @@ class PlaybackService : MediaSessionService() {
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 SleepTimer.endOfTrack = false
             }
+            // On utilise "playWhenReady" (l'intention de jouer) et pas "isPlaying",
+            // qui passe brièvement à false entre deux fichiers.
+            if (playWhenReady) {
+                SleepTimer.restart()          // le minuteur repart de sa durée complète à chaque lecture
+            } else {
+                SleepTimer.endAt = 0          // en pause : plus de décompte
+                player.volume = 1f
+            }
+            updateShakeListener()
         }
     }
 
@@ -126,20 +148,72 @@ class PlaybackService : MediaSessionService() {
 
     private fun checkSleepTimer() {
         player.pauseAtEndOfMediaItems = SleepTimer.endOfTrack
+        // Minuteur choisi pendant que ça jouait déjà : on lance le décompte
+        if (SleepTimer.endAt == 0L && SleepTimer.armedMinutes > 0 && player.playWhenReady) SleepTimer.restart()
         if (SleepTimer.endAt > 0) {
             val left = SleepTimer.remainingMs()
             when {
-                left <= 0 -> {                                 // temps écoulé : pause
+                left <= 0 -> {                                   // temps écoulé : pause
+                    SleepTimer.endAt = 0
                     player.pause()
                     player.volume = 1f
-                    SleepTimer.cancel()
                 }
-                left < 10_000 -> player.volume = left / 10_000f // fondu sur les 10 dernières secondes
+                // Dernière minute : le son baisse doucement (jusqu'à 5 %)
+                left < SleepTimer.FADE_MS -> player.volume = (left.toFloat() / SleepTimer.FADE_MS).coerceAtLeast(0.05f)
                 player.volume < 1f -> player.volume = 1f
             }
         } else if (player.volume < 1f) {
             player.volume = 1f                                   // minuteur annulé pendant le fondu
         }
+        updateShakeListener()
+    }
+
+    // ------------------------------------------------------------------
+    // Secouer le téléphone = relancer le minuteur
+    // ------------------------------------------------------------------
+
+    private val sensors by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var shakeOn = false
+    private var lastShake = 0L
+
+    /** L'accéléromètre n'est écouté que pendant un décompte (économie de batterie). */
+    private fun updateShakeListener() {
+        val want = SleepTimer.endAt > 0
+        if (want == shakeOn) return
+        val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        if (want) sensors.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
+        else sensors.unregisterListener(shakeListener)
+        shakeOn = want
+    }
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            // Force ressentie en "g" (1 = téléphone immobile, seulement la pesanteur)
+            val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) /
+                SensorManager.GRAVITY_EARTH
+            val now = SystemClock.elapsedRealtime()
+            if (g > 1.35f && now - lastShake > 1_500) {           // mouvement net, max 1 fois / 1,5 s
+                lastShake = now
+                handler.post { onShake() }
+            }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
+    private fun onShake() {
+        if (SleepTimer.endAt == 0L) return
+        val wasFading = SleepTimer.remainingMs() < SleepTimer.FADE_MS
+        SleepTimer.restart()                                     // le décompte repart du début
+        player.volume = 1f                                       // le son revient à la normale
+        if (wasFading) beep()                                    // petit bip : "minuteur relancé"
+    }
+
+    private fun beep() {
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 60)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
+            handler.postDelayed({ tone.release() }, 600)
+        } catch (_: Exception) {}
     }
 
     /** L'identifiant du livre est caché dans le mediaId : "idDuLivre::numéroDuFichier". */
@@ -174,6 +248,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        if (shakeOn) sensors.unregisterListener(shakeListener)
         save()
         session?.run {
             player.release()

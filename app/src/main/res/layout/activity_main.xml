@@ -110,6 +110,15 @@
             android:textColor="@color/muted"
             android:textSize="15sp" />
 
+        <!-- Temps restant dans le livre entier -->
+        <TextView
+            android:id="@+id/txtBookLeft"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textColor="@color/accent"
+            android:textSize="15sp" />
+
         <!-- Jaquette : un appui = lecture / pause -->
         <FrameLayout
             android:id="@+id/coverBox"
@@ -260,7 +269,7 @@
                 android:padding="16dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_play"
-                app:tint="@color/bg" />
+                app:tint="@color/onAccent" />
 
             <LinearLayout
                 android:id="@+id/btnFwd10"
@@ -315,6 +324,6 @@
             android:padding="16dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_lock"
-            app:tint="@color/bg" />
+            app:tint="@color/onAccent" />
     </FrameLayout>
 </FrameLayout>
