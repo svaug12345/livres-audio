@@ -16,10 +16,21 @@ import java.io.File
  */
 object Library {
 
+    /**
+     * Deux listes :
+     * - raw   : les dossiers trouvés (enregistrés dans library.json) ;
+     * - books : ce qui est affiché. En général la même chose, sauf pour le stand-up :
+     *           un dossier de stand-up est découpé en un "livre" par fichier (un spectacle = un fichier).
+     */
+    @Volatile private var raw: List<Book> = emptyList()
+
     @Volatile
     var books: List<Book> = emptyList()
         private set
     private var loaded = false
+
+    /** Préfixe des identifiants des spectacles issus d'un dossier découpé. */
+    const val SPLIT = "split:"
 
     private val AUDIO_EXT = setOf("mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wav", "wma")
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp")
@@ -32,40 +43,63 @@ object Library {
         if (loaded) return
         loaded = true
         val f = file(ctx)
-        if (!f.exists()) return
-        try {
+        if (f.exists()) try {
             val arr = JSONArray(f.readText())
-            books = (0 until arr.length()).map { i ->
+            raw = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val t = o.getJSONArray("tracks")
-                val id = o.getString("id")
                 Book(
-                    id = id,
+                    id = o.getString("id"),
                     title = o.getString("title"),
                     autoCover = if (o.isNull("cover")) null else o.getString("cover"),
                     tracks = (0 until t.length()).map { j ->
                         val to = t.getJSONObject(j)
                         Track(to.getString("u"), to.getString("n"), to.optLong("d"))
                     },
-                    customCover = Store.customCover(ctx, id),
-                    customTitle = Store.customTitle(ctx, id),
                 )
             }
         } catch (e: Exception) {
-            books = emptyList()
+            raw = emptyList()
         }
+        rebuild(ctx)
     }
 
+    /**
+     * Recalcule la liste affichée à partir des dossiers :
+     * découpage du stand-up, noms et couvertures choisis à la main, tri alphabétique.
+     * À rappeler après tout changement de rubrique ou de découpage.
+     */
+    @Synchronized
+    fun rebuild(ctx: Context) {
+        books = raw.flatMap { b ->
+            if (b.tracks.size > 1 && Store.category(ctx, b) == Category.STANDUP && Store.splitStandup(ctx, b.id)) {
+                // Un "livre" par fichier : même jaquette que le dossier, titre = nom du fichier sans extension
+                b.tracks.map { t ->
+                    Book(
+                        id = SPLIT + t.uri,
+                        title = t.name.substringBeforeLast('.'),
+                        autoCover = b.autoCover,
+                        tracks = listOf(t),
+                        forcedCategory = Category.STANDUP,
+                        parentId = b.id,
+                    )
+                }
+            } else listOf(b)
+        }.map { it.copy(customCover = Store.customCover(ctx, it.id), customTitle = Store.customTitle(ctx, it.id)) }
+            .sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
+    }
+
+    /** Cherche un livre affiché, ou à défaut un dossier (ex. le dossier d'origine d'un spectacle). */
     fun find(ctx: Context, id: String?): Book? {
         if (id == null) return null
         load(ctx)
-        return books.firstOrNull { it.id == id }
+        return books.firstOrNull { it.id == id } ?: raw.firstOrNull { it.id == id }
     }
 
     @Synchronized
     private fun save(ctx: Context) {
         val arr = JSONArray()
-        for (b in books) {
+        for (b in raw) {
             val t = JSONArray()
             b.tracks.forEach { t.put(JSONObject().put("u", it.uri).put("n", it.name).put("d", it.duration)) }
             arr.put(
@@ -76,36 +110,35 @@ object Library {
         file(ctx).writeText(arr.toString())
     }
 
-    /** Remplace un livre dans la liste (la liste elle-même n'est jamais modifiée sur place). */
+    /** Applique la durée connue d'un fichier (repéré par son adresse) dans les dossiers. */
     @Synchronized
-    private fun replace(ctx: Context, id: String, change: (Book) -> Book) {
-        books = books.map { if (it.id == id) change(it) else it }
+    private fun setDurations(ctx: Context, durations: Map<String, Long>) {
+        if (durations.isEmpty()) return
+        raw = raw.map { b ->
+            if (b.tracks.none { it.uri in durations }) b
+            else b.copy(tracks = b.tracks.map { t -> durations[t.uri]?.let { t.copy(duration = it) } ?: t })
+        }
         save(ctx)
+        rebuild(ctx)
     }
 
     /** Change la couverture d'un livre (null = revenir à celle du dossier). */
     fun setCover(ctx: Context, id: String, uri: String?) {
         Store.setCustomCover(ctx, id, uri)
-        replace(ctx, id) { it.copy(customCover = uri) }
+        rebuild(ctx)
     }
 
-    /** Renomme un livre (null ou vide = revenir au nom du dossier), puis retrie la liste. */
-    @Synchronized
+    /** Renomme un livre (null ou vide = revenir au nom du dossier). */
     fun setTitle(ctx: Context, id: String, name: String?) {
         Store.setCustomTitle(ctx, id, name)
-        val clean = name?.trim()?.takeIf { it.isNotEmpty() }
-        books = books.map { if (it.id == id) it.copy(customTitle = clean) else it }
-            .sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
-        save(ctx)
+        rebuild(ctx)
     }
 
     /** Le lecteur connaît la durée d'un fichier : on la note si on ne l'avait pas. */
     fun learnDuration(ctx: Context, id: String, index: Int, duration: Long) {
-        val b = find(ctx, id) ?: return
-        if (duration <= 0 || index !in b.tracks.indices || b.tracks[index].duration > 0) return
-        replace(ctx, id) { bk ->
-            bk.copy(tracks = bk.tracks.mapIndexed { i, t -> if (i == index) t.copy(duration = duration) else t })
-        }
+        val t = find(ctx, id)?.tracks?.getOrNull(index) ?: return
+        if (duration <= 0 || t.duration > 0) return
+        setDurations(ctx, mapOf(t.uri to duration))
     }
 
     // ------------------------------------------------------------------
@@ -117,7 +150,7 @@ object Library {
     /**
      * Lit la durée de chaque fichier qui ne l'a pas encore (MediaMetadataRetriever
      * lit juste l'en-tête du fichier). Livre en cours d'abord. Une seule tâche à la fois.
-     * onBookDone est appelé (dans le fil secondaire) après chaque livre complété.
+     * onBookDone est appelé (dans le fil secondaire) après chaque dossier complété.
      */
     fun computeDurationsAsync(ctx: Context, onBookDone: () -> Unit) {
         if (computing) return
@@ -126,16 +159,17 @@ object Library {
         Thread {
             try {
                 load(app)
-                val current = Store.currentBookId(app)
+                val current = find(app, Store.currentBookId(app))
+                val currentUris = current?.tracks?.map { it.uri }?.toSet() ?: emptySet()
+                fun isCurrent(b: Book) = b.tracks.any { it.uri in currentUris }
                 // NAS : seulement le livre en cours (lecture à distance plus lente, NAS parfois injoignable)
-                val todo = books.filter { b -> b.tracks.any { it.duration <= 0 } && (!b.isNas || b.id == current) }
-                    .sortedBy { if (it.id == current) 0 else 1 }
+                val todo = raw.filter { b -> b.tracks.any { it.duration <= 0 } && (!b.isNas || isCurrent(b)) }
+                    .sortedBy { if (isCurrent(it)) 0 else 1 }
                 for (b in todo) {
-                    val durations = b.tracks.map { t -> if (t.duration > 0) t.duration else readDuration(app, t.uri) }
-                    replace(app, b.id) { bk ->
-                        if (bk.tracks.size != durations.size) bk
-                        else bk.copy(tracks = bk.tracks.mapIndexed { i, t -> t.copy(duration = durations[i]) })
-                    }
+                    val found = b.tracks.filter { it.duration <= 0 }
+                        .associate { it.uri to readDuration(app, it.uri) }
+                        .filterValues { it > 0 }
+                    setDurations(app, found)
                     onBookDone()
                 }
             } finally {
@@ -233,7 +267,7 @@ object Library {
         // Tri "naturel" : 2 avant 10, S04E05 avant S04E10
         val sorted = tracks.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }.map { it.second }
         val cover = pickImage(images) ?: embeddedCover(ctx, id, sorted.first())
-        return Book(id, title, cover, sorted, Store.customCover(ctx, id))
+        return Book(id, title, cover, sorted)
     }
 
     /** Résultat d'une analyse : nombre de livres et éventuel problème avec le NAS. */
@@ -252,24 +286,21 @@ object Library {
                 Nas.scan(ctx, cfg)
             } catch (e: Exception) {
                 nasError = e.message ?: "NAS injoignable"
-                books.filter { it.isNas }          // on garde la liste précédente
+                raw.filter { it.isNas }            // on garde la liste précédente
             }
         } ?: emptyList()
 
         // On garde les durées déjà connues (fichiers identiques = même adresse)
-        val known = books.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
+        val known = raw.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
         val merged = (phone + nas).map { b ->
-            b.copy(
-                tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t },
-                customCover = Store.customCover(ctx, b.id),
-                customTitle = Store.customTitle(ctx, b.id),
-            )
+            b.copy(tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t })
         }
         synchronized(this) {
-            books = merged.sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
+            raw = merged
             loaded = true
         }
         save(ctx)
+        rebuild(ctx)
         return ScanResult(books.size, nasError)
     }
 

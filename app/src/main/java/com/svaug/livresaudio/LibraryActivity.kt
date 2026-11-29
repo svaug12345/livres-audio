@@ -46,7 +46,6 @@ class LibraryActivity : AppCompatActivity() {
         }
     }
 
-    private val coverResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { show() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -172,84 +171,20 @@ class LibraryActivity : AppCompatActivity() {
         finish()
     }
 
-    /** Appui long : toutes les actions possibles sur un livre. */
+    /** Appui long : options rangées par groupes, séparés par un trait. */
     private fun showActions(book: Book) {
-        val status = Store.status(this, book.id)
-        val hidden = book.id in Store.hidden(this)
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions += "▶  Reprendre" to { choose(book, restart = false) }
-        actions += "⏮  Écouter depuis le début" to { choose(book, restart = true) }
-        actions += "✏️  Renommer" to { askRename(book) }
-        actions += "🗂  Rubrique : ${Store.category(this, book).label}…" to { askCategory(book) }
-        actions += "🖼  Changer la couverture" to {
-            coverResult.launch(Intent(this, CoverSearchActivity::class.java).putExtra(CoverSearchActivity.EXTRA_BOOK_ID, book.id))
-        }
-        actions += "✨  Que écouter ensuite ? (IA)" to { recommend(book) }
-        if (status != Status.DONE) actions += "✓  Marquer comme terminé" to {
-            val p = Store.progress(this, book.id)
-            Store.saveProgress(this, book.id, p.copy(index = book.tracks.size - 1, finished = true))
-            show()
-        }
-        if (status != Status.NEW) actions += "↺  Marquer comme non commencé" to {
-            Store.resetProgress(this, book.id)
-            show()
-        }
-        actions += (if (hidden) "👁  Ne plus masquer" else "🙈  Masquer") to {
-            Store.setHidden(this, book.id, !hidden)
-            show()
-        }
-        AlertDialog.Builder(this)
-            .setTitle(book.displayTitle)
-            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
-            .show()
-    }
-
-    /** Renommer : le nouveau nom s'affiche partout (bibliothèque, lecteur, notification, widget). */
-    private fun askRename(book: Book) {
-        val input = android.widget.EditText(this).apply {
-            setText(book.displayTitle)
-            setSelectAllOnFocus(true)
-            setSingleLine()
-        }
-        val box = android.widget.FrameLayout(this).apply {
-            val p = (20 * resources.displayMetrics.density).toInt()
-            setPadding(p, 0, p, 0)
-            addView(input)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Renommer")
-            .setMessage("Nom du dossier : ${book.title}")
-            .setView(box)
-            .setPositiveButton("Enregistrer") { _, _ -> Library.setTitle(this, book.id, input.text.toString()); show() }
-            .setNeutralButton("Nom d'origine") { _, _ -> Library.setTitle(this, book.id, null); show() }
-            .setNegativeButton("Annuler", null)
-            .show()
-        input.requestFocus()
-    }
-
-    /** Changer la rubrique d'un livre (Séries / Films / Livres / Autres). */
-    private fun askCategory(book: Book) {
-        val cats = Category.values()
-        AlertDialog.Builder(this)
-            .setTitle("Ranger « ${book.displayTitle} » dans…")
-            .setSingleChoiceItems(cats.map { it.label }.toTypedArray(), cats.indexOf(Store.category(this, book))) { d, which ->
-                Store.setCategory(this, book.id, cats[which])
-                d.dismiss()
-                show()
-            }
-            .show()
-    }
-
-    private fun recommend(book: Book) {
-        val wait = AlertDialog.Builder(this).setMessage("L'IA réfléchit…").setCancelable(false).show()
-        Claude.async(this, { Claude.recommend(this, book) }) { r ->
-            wait.dismiss()
-            AlertDialog.Builder(this)
-                .setTitle("Que écouter ensuite ?")
-                .setMessage(r.getOrElse { "Impossible : ${it.message}" })
-                .setPositiveButton("OK", null)
-                .show()
-        }
+        val refresh = { show() }
+        OptionsSheet.show(this, book.displayTitle, listOf(
+            "Écouter" to listOf(
+                Opt("▶  Reprendre") { choose(book, restart = false) },
+                Opt("⏮  Écouter depuis le début") { choose(book, restart = true) },
+            ),
+            "Présentation" to BookActions.presentation(this, book, refresh),
+            "IA" to listOf(
+                Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, book) },
+            ),
+            "Suivi" to BookActions.tracking(this, book, refresh),
+        ))
     }
 }
 

@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.widget.PopupMenu
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -192,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         b.txtTrack.setOnClickListener { showTrackList() }
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
-        b.btnMore.setOnClickListener { showMoreMenu(it) }
+        b.btnMore.setOnClickListener { showMoreMenu() }
         b.btnBoost.setOnClickListener {
             // Palier suivant ; le service l'applique dans la seconde
             val db = VolumeBoost.next(this)
@@ -292,61 +291,51 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showMoreMenu(anchor: View) {
-        val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 5, 0, "Résumé (IA)")
-        menu.menu.add(0, 1, 0, "Personnages")
-        menu.menu.add(0, 2, 1, "Statistiques")
-        menu.menu.add(0, 3, 2, "Réglages (IA, NAS)")
-        menu.menu.add(0, 4, 3, "À propos")
-        menu.setOnMenuItemClickListener {
-            when (it.itemId) {
-                1 -> book?.let { bk ->
+    /** Menu ⋮ : options rangées par groupes (ce livre / IA / appli), séparés par un trait. */
+    private fun showMoreMenu() {
+        val bk = book
+        val c = controller
+        val refresh = { book = Library.find(this, bk?.id); refreshAll() }
+        val groups = mutableListOf<Pair<String, List<Opt>>>()
+        if (bk != null) {
+            groups += "Ce livre" to BookActions.presentation(this, bk, refresh)
+            val index = c?.currentMediaItemIndex ?: 0
+            val pos = c?.currentPosition ?: 0L
+            groups += "IA" to listOf(
+                Opt("📖  Résumé de ce que j'ai écouté") { summary(bk, index, pos, whole = true) },
+                Opt("🔖  Résumé du dernier chapitre") { summary(bk, index, pos, whole = false) },
+                Opt("👥  Personnages") {
                     startActivity(Intent(this, CharactersActivity::class.java)
                         .putExtra(CharactersActivity.EXTRA_BOOK_ID, bk.id)
-                        .putExtra(CharactersActivity.EXTRA_TRACK, controller?.currentMediaItemIndex ?: 0))
-                }
-                5 -> askSummary()
-                2 -> startActivity(Intent(this, StatsActivity::class.java))
-                3 -> startActivity(Intent(this, SettingsActivity::class.java))
-                4 -> AlertDialog.Builder(this)
+                        .putExtra(CharactersActivity.EXTRA_TRACK, index))
+                },
+                Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, bk) },
+            )
+        }
+        groups += "Appli" to listOf(
+            Opt("📊  Statistiques") { startActivity(Intent(this, StatsActivity::class.java)) },
+            Opt("⚙️  Réglages (IA, NAS)") { startActivity(Intent(this, SettingsActivity::class.java)) },
+            Opt("ℹ️  À propos") {
+                AlertDialog.Builder(this)
                     .setTitle(getString(R.string.app_name))
                     .setMessage(
                         "Version ${BuildConfig.VERSION_NAME}\n\n" +
-                            "• Un dossier = un livre, une série ou un film.\n" +
+                            "• Un dossier = un livre, une série ou un film ; en stand-up, un fichier = un spectacle.\n" +
                             "• La lecture reprend 10 s avant l'arrêt.\n" +
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
                     )
                     .setPositiveButton("OK", null)
                     .show()
-            }
-            true
-        }
-        menu.show()
+            },
+        )
+        OptionsSheet.show(this, bk?.displayTitle ?: getString(R.string.app_name), groups)
     }
 
     /** Résumé par l'IA : de tout ce qui a été écouté, ou du dernier chapitre. */
-    private fun askSummary() {
-        val bk = book ?: return
-        val c = controller ?: return
-        val index = c.currentMediaItemIndex
-        val pos = c.currentPosition
-        AlertDialog.Builder(this)
-            .setTitle("Résumé")
-            .setItems(arrayOf("Tout ce que j'ai écouté", "Le dernier chapitre")) { _, which ->
-                val whole = which == 0
-                val wait = AlertDialog.Builder(this).setMessage("L'IA prépare le résumé…").setCancelable(false).show()
-                Claude.async(this, { Claude.summary(this, bk, Store.category(this, bk), index, pos, whole) }) { r ->
-                    wait.dismiss()
-                    AlertDialog.Builder(this)
-                        .setTitle(if (whole) "Jusqu'ici" else "Dernier chapitre")
-                        .setMessage(r.getOrElse { "Impossible : ${it.message}" })
-                        .setPositiveButton("OK", null)
-                        .show()
-                }
-            }
-            .show()
-    }
+    private fun summary(bk: Book, index: Int, pos: Long, whole: Boolean) =
+        BookActions.askAi(this, "L'IA prépare le résumé…", if (whole) "Jusqu'ici" else "Dernier chapitre") {
+            Claude.summary(this, bk, Store.category(this, bk), index, pos, whole)
+        }
 
     // ------------------------------------------------------------------
     // Affichage

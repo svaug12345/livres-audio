@@ -30,6 +30,10 @@ data class Book(
     val tracks: List<Track>,
     val customCover: String? = null,
     val customTitle: String? = null,
+    /** Rubrique imposée (spectacles issus d'un dossier de stand-up découpé). */
+    val forcedCategory: Category? = null,
+    /** Pour un spectacle découpé : l'identifiant du dossier d'origine. */
+    val parentId: String? = null,
 ) {
     /** La jaquette affichée : celle choisie à la main en priorité. */
     val cover: String? get() = customCover ?: autoCover
@@ -56,6 +60,7 @@ data class Book(
     val defaultCategory: Category
         get() {
             val path = id.lowercase()
+            forcedCategory?.let { return it }
             val t = title.lowercase()
             return when {
                 title.startsWith("SU - ") || t.contains("stand-up") || t.contains("standup") ||
@@ -200,6 +205,11 @@ object Store {
 
     fun setCategory(ctx: Context, bookId: String, c: Category) =
         prefs(ctx).edit().putString("k:$bookId", c.name).apply()
+
+    /** Un dossier de stand-up est découpé en un spectacle par fichier (oui par défaut). */
+    fun splitStandup(ctx: Context, folderId: String): Boolean = prefs(ctx).getBoolean("split:$folderId", true)
+    fun setSplitStandup(ctx: Context, folderId: String, split: Boolean) =
+        prefs(ctx).edit().putBoolean("split:$folderId", split).apply()
 
     fun hidden(ctx: Context): Set<String> = prefs(ctx).getStringSet("hidden", emptySet())!!.toSet()
     fun setHidden(ctx: Context, bookId: String, hide: Boolean) {
