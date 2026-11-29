@@ -8,7 +8,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
-/** Réglages : clé API Claude et accès au NAS (WebDAV). Enregistrés sur le téléphone uniquement. */
+/** Réglages : clé API de l'IA (Anthropic) et accès au NAS (WebDAV). Enregistrés sur le téléphone uniquement. */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
@@ -18,8 +18,8 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         content = Ui.screen(this, "Réglages")
 
-        Ui.section(this, content, "Claude (personnages, recommandations)")
-        field(Store.CLAUDE_KEY, "Clé API (sk-ant-…)", secret = true)
+        Ui.section(this, content, "IA (résumés, personnages, recommandations)")
+        field(Store.CLAUDE_KEY, "Clé API Anthropic (sk-ant-…)", secret = true)
         field(Store.CLAUDE_MODEL, "Modèle (vide = ${Store.DEFAULT_MODEL})")
         hint("La clé se crée sur console.anthropic.com → API Keys. Elle reste sur ce téléphone.")
 

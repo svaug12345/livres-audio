@@ -84,7 +84,7 @@ class StatsActivity : AppCompatActivity() {
 
         // ----- Recommandations -----
         content.addView(Button(this).apply {
-            text = "✨ Que écouter ensuite ? (Claude)"
+            text = "✨ Que écouter ensuite ? (IA)"
             setOnClickListener { recommend() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(this@StatsActivity, 24)
@@ -92,7 +92,7 @@ class StatsActivity : AppCompatActivity() {
     }
 
     private fun recommend() {
-        val wait = AlertDialog.Builder(this).setMessage("Claude réfléchit…").setCancelable(false).show()
+        val wait = AlertDialog.Builder(this).setMessage("L'IA réfléchit…").setCancelable(false).show()
         val current = Library.find(this, Store.currentBookId(this))
         Claude.async(this, { Claude.recommend(this, current) }) { r ->
             wait.dismiss()

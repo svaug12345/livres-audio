@@ -48,6 +48,7 @@ object Library {
                         Track(to.getString("u"), to.getString("n"), to.optLong("d"))
                     },
                     customCover = Store.customCover(ctx, id),
+                    customTitle = Store.customTitle(ctx, id),
                 )
             }
         } catch (e: Exception) {
@@ -86,6 +87,16 @@ object Library {
     fun setCover(ctx: Context, id: String, uri: String?) {
         Store.setCustomCover(ctx, id, uri)
         replace(ctx, id) { it.copy(customCover = uri) }
+    }
+
+    /** Renomme un livre (null ou vide = revenir au nom du dossier), puis retrie la liste. */
+    @Synchronized
+    fun setTitle(ctx: Context, id: String, name: String?) {
+        Store.setCustomTitle(ctx, id, name)
+        val clean = name?.trim()?.takeIf { it.isNotEmpty() }
+        books = books.map { if (it.id == id) it.copy(customTitle = clean) else it }
+            .sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
+        save(ctx)
     }
 
     /** Le lecteur connaît la durée d'un fichier : on la note si on ne l'avait pas. */
@@ -251,6 +262,7 @@ object Library {
             b.copy(
                 tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t },
                 customCover = Store.customCover(ctx, b.id),
+                customTitle = Store.customTitle(ctx, b.id),
             )
         }
         synchronized(this) {

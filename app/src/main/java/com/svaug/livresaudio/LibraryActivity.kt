@@ -179,11 +179,12 @@ class LibraryActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         actions += "▶  Reprendre" to { choose(book, restart = false) }
         actions += "⏮  Écouter depuis le début" to { choose(book, restart = true) }
+        actions += "✏️  Renommer" to { askRename(book) }
         actions += "🗂  Rubrique : ${Store.category(this, book).label}…" to { askCategory(book) }
         actions += "🖼  Changer la couverture" to {
             coverResult.launch(Intent(this, CoverSearchActivity::class.java).putExtra(CoverSearchActivity.EXTRA_BOOK_ID, book.id))
         }
-        actions += "✨  Que écouter ensuite ? (Claude)" to { recommend(book) }
+        actions += "✨  Que écouter ensuite ? (IA)" to { recommend(book) }
         if (status != Status.DONE) actions += "✓  Marquer comme terminé" to {
             val p = Store.progress(this, book.id)
             Store.saveProgress(this, book.id, p.copy(index = book.tracks.size - 1, finished = true))
@@ -203,6 +204,29 @@ class LibraryActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Renommer : le nouveau nom s'affiche partout (bibliothèque, lecteur, notification, widget). */
+    private fun askRename(book: Book) {
+        val input = android.widget.EditText(this).apply {
+            setText(book.displayTitle)
+            setSelectAllOnFocus(true)
+            setSingleLine()
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val p = (20 * resources.displayMetrics.density).toInt()
+            setPadding(p, 0, p, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Renommer")
+            .setMessage("Nom du dossier : ${book.title}")
+            .setView(box)
+            .setPositiveButton("Enregistrer") { _, _ -> Library.setTitle(this, book.id, input.text.toString()); show() }
+            .setNeutralButton("Nom d'origine") { _, _ -> Library.setTitle(this, book.id, null); show() }
+            .setNegativeButton("Annuler", null)
+            .show()
+        input.requestFocus()
+    }
+
     /** Changer la rubrique d'un livre (Séries / Films / Livres / Autres). */
     private fun askCategory(book: Book) {
         val cats = Category.values()
@@ -217,7 +241,7 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun recommend(book: Book) {
-        val wait = AlertDialog.Builder(this).setMessage("Claude réfléchit…").setCancelable(false).show()
+        val wait = AlertDialog.Builder(this).setMessage("L'IA réfléchit…").setCancelable(false).show()
         Claude.async(this, { Claude.recommend(this, book) }) { r ->
             wait.dismiss()
             AlertDialog.Builder(this)

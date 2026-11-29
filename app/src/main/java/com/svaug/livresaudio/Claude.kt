@@ -25,7 +25,7 @@ object Claude {
     /** À appeler HORS du fil principal (appel réseau bloquant). */
     fun ask(ctx: Context, prompt: String, maxTokens: Int = 2000): String {
         val key = Store.str(ctx, Store.CLAUDE_KEY)
-        if (key.isBlank()) throw IOException("Ajoute ta clé API Claude dans ⋮ → Réglages.")
+        if (key.isBlank()) throw IOException("Ajoute ta clé API dans ⋮ → Réglages (section IA).")
         val model = Store.str(ctx, Store.CLAUDE_MODEL).ifBlank { Store.DEFAULT_MODEL }
 
         val body = JSONObject()
@@ -45,7 +45,7 @@ object Claude {
             if (!r.isSuccessful) {
                 val msg = runCatching { JSONObject(txt).getJSONObject("error").getString("message") }
                     .getOrDefault(txt.take(200))
-                throw IOException("Claude (${r.code}) : $msg")
+                throw IOException("IA (${r.code}) : $msg")
             }
             // La réponse contient une liste de blocs ; on garde le texte
             val content = JSONObject(txt).getJSONArray("content")
@@ -67,6 +67,41 @@ object Claude {
     // ------------------------------------------------------------------
     // Les deux usages de l'appli
     // ------------------------------------------------------------------
+
+    /**
+     * Résumé sans spoiler.
+     * - whole = true : tout ce qui a été écouté depuis le début jusqu'à l'endroit actuel ;
+     * - whole = false : seulement le dernier chapitre / épisode écouté.
+     * Si on vient juste de commencer un fichier (moins de 3 min), le "dernier chapitre" est le précédent.
+     */
+    fun summary(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, whole: Boolean): String {
+        val current = book.tracks.getOrNull(index)?.name ?: "début"
+        val where = "J'en suis au fichier « $current » (${index + 1} sur ${book.tracks.size}), " +
+            "à ${formatTime(positionMs)} de ce fichier."
+        val request = if (whole) {
+            """
+            Fais-moi un résumé de tout ce qui s'est passé depuis le début jusqu'à cet endroit,
+            pour me remettre l'histoire en tête (10 à 15 phrases, dans l'ordre chronologique).
+            """
+        } else {
+            val justStarted = positionMs < 3 * 60_000 && index > 0
+            val chapter = if (justStarted) book.tracks[index - 1].name else current
+            """
+            Résume uniquement le dernier chapitre / épisode que j'ai écouté : « $chapter »
+            ${if (justStarted) "(je l'ai fini)." else "(je suis en train de l'écouter, arrête-toi à l'endroit où j'en suis)."}
+            5 à 8 phrases.
+            """
+        }
+        val prompt = """
+            J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
+            $where
+            ${request.trimIndent()}
+            NE DÉVOILE RIEN de ce qui se passe après cet endroit.
+            Si tu ne connais pas assez bien cette œuvre, dis-le simplement au lieu d'inventer.
+            Réponds en français, en texte simple sans markdown (ni étoiles ni #).
+        """.trimIndent()
+        return ask(ctx, prompt, 1500)
+    }
 
     /** Personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite. */
     fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int): List<Character> {

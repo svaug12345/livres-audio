@@ -29,14 +29,19 @@ data class Book(
     val autoCover: String?,
     val tracks: List<Track>,
     val customCover: String? = null,
+    val customTitle: String? = null,
 ) {
     /** La jaquette affichée : celle choisie à la main en priorité. */
     val cover: String? get() = customCover ?: autoCover
 
     val isNas: Boolean get() = id.startsWith("nas:")
 
-    /** Titre "propre" : "S - Hacks (2021) - mp3" → "Hacks (2021)". */
+    /** Titre affiché : celui choisi à la main, sinon le nom du dossier "nettoyé". */
     val displayTitle: String
+        get() = customTitle ?: cleanTitle
+
+    /** Nom du dossier "propre" : "S - Hacks (2021) - mp3" → "Hacks (2021)". */
+    val cleanTitle: String
         get() = title
             .replace(Regex("^[A-Za-z]{1,2}\\s+-\\s+"), "")     // préfixe "S - ", "F - ", "SU - "…
             .replace(Regex("\\s*-\\s*mp3$", RegexOption.IGNORE_CASE), "")
@@ -172,7 +177,14 @@ object Store {
     fun lastPlayed(ctx: Context, bookId: String): Long = prefs(ctx).getLong("t:$bookId", 0)
     fun readCount(ctx: Context, bookId: String): Int = prefs(ctx).getInt("n:$bookId", 0)
 
-    // ---------- Couverture, rubrique, masquage ----------
+    // ---------- Couverture, nom, rubrique, masquage ----------
+
+    fun customTitle(ctx: Context, bookId: String): String? = prefs(ctx).getString("r:$bookId", null)
+    fun setCustomTitle(ctx: Context, bookId: String, name: String?) {
+        val e = prefs(ctx).edit()
+        if (name.isNullOrBlank()) e.remove("r:$bookId") else e.putString("r:$bookId", name.trim())
+        e.apply()
+    }
 
     fun customCover(ctx: Context, bookId: String): String? = prefs(ctx).getString("c:$bookId", null)
     fun setCustomCover(ctx: Context, bookId: String, uri: String?) {

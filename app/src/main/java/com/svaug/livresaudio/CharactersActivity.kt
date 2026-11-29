@@ -10,7 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 
 /**
  * Personnages du livre en cours : liste modifiable à la main,
- * ou générée par Claude jusqu'à l'endroit où tu en es (sans dévoiler la suite).
+ * ou générée par l'IA jusqu'à l'endroit où tu en es (sans dévoiler la suite).
  */
 class CharactersActivity : AppCompatActivity() {
 
@@ -42,14 +42,14 @@ class CharactersActivity : AppCompatActivity() {
             setOnClickListener { edit(-1) }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(Button(this).apply {
-            text = "✨ Claude"
+            text = "✨ IA"
             setOnClickListener { generate() }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(row)
 
         if (list.isEmpty()) {
             content.addView(Ui.text(this,
-                "Aucun personnage pour l'instant.\n\n« ✨ Claude » propose les personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite.",
+                "Aucun personnage pour l'instant.\n\n« ✨ IA » propose les personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite.",
                 15, R.color.muted).apply { setPadding(0, Ui.dp(this@CharactersActivity, 24), 0, 0) })
         }
         list.forEachIndexed { i, c ->
@@ -98,10 +98,10 @@ class CharactersActivity : AppCompatActivity() {
         render()
     }
 
-    /** Demande à Claude ; les personnages déjà présents (même nom) ne sont pas dupliqués. */
+    /** Demande à l'IA ; les personnages déjà présents (même nom) ne sont pas dupliqués. */
     private fun generate() {
         val track = intent.getIntExtra(EXTRA_TRACK, 0)
-        val wait = AlertDialog.Builder(this).setMessage("Claude cherche les personnages…").setCancelable(false).show()
+        val wait = AlertDialog.Builder(this).setMessage("L'IA cherche les personnages…").setCancelable(false).show()
         Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track) }) { r ->
             wait.dismiss()
             r.onSuccess { found ->

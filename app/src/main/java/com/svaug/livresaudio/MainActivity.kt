@@ -294,9 +294,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMoreMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 5, 0, "Résumé (IA)")
         menu.menu.add(0, 1, 0, "Personnages")
         menu.menu.add(0, 2, 1, "Statistiques")
-        menu.menu.add(0, 3, 2, "Réglages (Claude, NAS)")
+        menu.menu.add(0, 3, 2, "Réglages (IA, NAS)")
         menu.menu.add(0, 4, 3, "À propos")
         menu.setOnMenuItemClickListener {
             when (it.itemId) {
@@ -305,6 +306,7 @@ class MainActivity : AppCompatActivity() {
                         .putExtra(CharactersActivity.EXTRA_BOOK_ID, bk.id)
                         .putExtra(CharactersActivity.EXTRA_TRACK, controller?.currentMediaItemIndex ?: 0))
                 }
+                5 -> askSummary()
                 2 -> startActivity(Intent(this, StatsActivity::class.java))
                 3 -> startActivity(Intent(this, SettingsActivity::class.java))
                 4 -> AlertDialog.Builder(this)
@@ -321,6 +323,29 @@ class MainActivity : AppCompatActivity() {
             true
         }
         menu.show()
+    }
+
+    /** Résumé par l'IA : de tout ce qui a été écouté, ou du dernier chapitre. */
+    private fun askSummary() {
+        val bk = book ?: return
+        val c = controller ?: return
+        val index = c.currentMediaItemIndex
+        val pos = c.currentPosition
+        AlertDialog.Builder(this)
+            .setTitle("Résumé")
+            .setItems(arrayOf("Tout ce que j'ai écouté", "Le dernier chapitre")) { _, which ->
+                val whole = which == 0
+                val wait = AlertDialog.Builder(this).setMessage("L'IA prépare le résumé…").setCancelable(false).show()
+                Claude.async(this, { Claude.summary(this, bk, Store.category(this, bk), index, pos, whole) }) { r ->
+                    wait.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle(if (whole) "Jusqu'ici" else "Dernier chapitre")
+                        .setMessage(r.getOrElse { "Impossible : ${it.message}" })
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            .show()
     }
 
     // ------------------------------------------------------------------
