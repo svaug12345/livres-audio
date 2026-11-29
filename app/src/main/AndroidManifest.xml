@@ -44,6 +44,7 @@
 
         <activity android:name=".CharactersActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".StatsActivity" android:exported="false" />
+        <activity android:name=".NasBrowserActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <!-- Widget de l'écran d'accueil -->

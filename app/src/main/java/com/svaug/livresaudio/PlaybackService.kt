@@ -125,7 +125,7 @@ class PlaybackService : MediaSessionService() {
             player.setPlaybackSpeed(p.speed)
             return Futures.immediateFuture(
                 MediaSession.MediaItemsWithStartPosition(
-                    Playback.mediaItems(book),
+                    Playback.mediaItems(this@PlaybackService, book),
                     p.index.coerceIn(0, book.tracks.size - 1),
                     (p.position - Playback.RESUME_REWIND_MS).coerceAtLeast(0),
                 )

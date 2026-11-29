@@ -227,6 +227,24 @@ object Store {
     fun setSplitStandup(ctx: Context, folderId: String, split: Boolean) =
         prefs(ctx).edit().putBoolean("split:$folderId", split).apply()
 
+    // ---------- NAS : dossiers choisis à la main, livres « à trier » ----------
+
+    /** Chemins des dossiers du NAS choisis comme livres (ex. "/Naslouseb/1 - Series/Hacks (2021)"). */
+    fun nasSelected(ctx: Context): Set<String> = prefs(ctx).getStringSet("nas_sel", emptySet())!!.toSet()
+    fun setNasSelected(ctx: Context, path: String, on: Boolean) {
+        val set = nasSelected(ctx).toMutableSet()
+        if (on) set += path else set -= path
+        prefs(ctx).edit().putStringSet("nas_sel", set).apply()
+    }
+
+    /** Livres ajoutés mais pas encore triés (onglet « À trier »). */
+    fun inbox(ctx: Context): Set<String> = prefs(ctx).getStringSet("inbox", emptySet())!!.toSet()
+    fun setInbox(ctx: Context, bookId: String, on: Boolean) {
+        val set = inbox(ctx).toMutableSet()
+        if (on) set += bookId else set -= bookId
+        prefs(ctx).edit().putStringSet("inbox", set).apply()
+    }
+
     fun hidden(ctx: Context): Set<String> = prefs(ctx).getStringSet("hidden", emptySet())!!.toSet()
     fun setHidden(ctx: Context, bookId: String, hide: Boolean) {
         val set = hidden(ctx).toMutableSet()          // copie obligatoire : Android interdit de modifier l'original

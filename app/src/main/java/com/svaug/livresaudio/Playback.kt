@@ -1,5 +1,6 @@
 package com.svaug.livresaudio
 
+import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -15,14 +16,16 @@ object Playback {
      * L'identifiant "idDuLivre::numéro" permet de retrouver le livre depuis n'importe quel fichier.
      * L'adresse est mise deux fois : dans uri (lecture directe par le service) et dans
      * requestMetadata (car Media3 ne la transmet pas quand c'est l'écran qui envoie les fichiers).
+     * Fichier du NAS déjà téléchargé : on lit la copie du téléphone (pas besoin de réseau).
      */
-    fun mediaItems(book: Book): List<MediaItem> {
+    fun mediaItems(ctx: Context, book: Book): List<MediaItem> {
         val artwork = book.cover?.let(Uri::parse)
         return book.tracks.mapIndexed { i, t ->
+            val uri = Offline.uriFor(ctx, t)
             MediaItem.Builder()
                 .setMediaId("${book.id}::$i")
-                .setUri(t.uri)
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(t.uri)).build())
+                .setUri(uri)
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(uri)).build())
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.name)

@@ -29,9 +29,16 @@ class SettingsActivity : AppCompatActivity() {
         field(Store.NAS_URL, "Adresse, ex. http://192.168.1.161:5005")
         field(Store.NAS_USER, "Utilisateur")
         field(Store.NAS_PASS, "Mot de passe", secret = true)
-        field(Store.NAS_ROOTS, "Dossiers (un par ligne), ex. /Naslouseb/1 - Series", multi = true)
+        field(Store.NAS_ROOTS, "Dossier de départ pour parcourir (facultatif), ex. /Naslouseb", multi = true)
         hint("Sur le NAS : Centre de paquets → « WebDAV Server » → activer HTTP (port 5005). " +
-            "Les dossiers commencent par le nom du dossier partagé. Un dossier qui contient des MP3 = un livre.")
+            "Ensuite, choisis tes livres dossier par dossier : chaque dossier ajouté (avec ses sous-dossiers) arrive dans « À trier ».")
+        content.addView(Button(this).apply {
+            text = "📂 Choisir des dossiers sur le NAS"
+            setOnClickListener {
+                saveAll()
+                startActivity(android.content.Intent(this@SettingsActivity, NasBrowserActivity::class.java))
+            }
+        })
 
         content.addView(Button(this).apply {
             text = "Tester la connexion au NAS"
@@ -119,7 +126,7 @@ class SettingsActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Test du NAS")
                 .setMessage(r.getOrElse { "✗ ${it.message}" } +
-                    "\n\nPense à actualiser la bibliothèque (↻) pour ajouter les livres du NAS.")
+                    "\n\nEnsuite : « 📂 Choisir des dossiers sur le NAS ».")
                 .setPositiveButton("OK", null)
                 .show()
         }

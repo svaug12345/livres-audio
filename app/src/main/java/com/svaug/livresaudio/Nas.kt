@@ -43,7 +43,7 @@ object Nas {
         if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) url = "http://$url"
         val roots = Store.str(ctx, Store.NAS_ROOTS).lines().map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() }
             .map { r -> ("/" + r.trimStart('/')).replace(Regex("^/volume\\d+/"), "/") }
-        if (url.isEmpty() || roots.isEmpty()) return null
+        if (url.isEmpty()) return null
         return Config(url, Store.str(ctx, Store.NAS_USER), Store.str(ctx, Store.NAS_PASS), roots)
     }
 
@@ -111,32 +111,38 @@ object Nas {
     private val AUDIO_EXT = setOf("mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wav", "wma")
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp")
 
+    /** Dossiers à ignorer (dossiers techniques de Synology, corbeille, fichiers cachés). */
+    private fun skip(name: String) = name.startsWith("@") || name.startsWith("#") || name.startsWith(".")
+
+    fun isAudio(e: Entry) = !e.isDir && e.ext in AUDIO_EXT
+
     /**
-     * Cherche les livres : un dossier qui contient directement des fichiers audio = un livre
-     * (ex. « Hacks (2021) - mp3 »). Sinon on descend dans ses sous-dossiers (3 niveaux max).
+     * Un dossier choisi à la main = un livre, AVEC tous ses sous-dossiers (4 niveaux max) :
+     * ex. « Hacks (2021) » contenant « Saison 1 », « Saison 2 »… Renvoie null s'il n'y a aucun audio.
      */
-    fun scan(ctx: Context, c: Config): List<Book> {
-        val books = mutableListOf<Book>()
-        fun walk(path: String, depth: Int) {
-            val entries = list(ctx, c, path)
-            val audio = entries.filter { !it.isDir && it.ext in AUDIO_EXT }
-            if (audio.isNotEmpty()) {
-                books += makeBook(ctx, c, path, audio, entries.filter { !it.isDir && it.ext in IMAGE_EXT })
-                return
-            }
-            if (depth >= 3) return
-            entries.filter { it.isDir && !it.name.startsWith("@") && !it.name.startsWith("#") && !it.name.startsWith(".") }
-                .forEach { walk(it.path, depth + 1) }
+    fun scanFolder(ctx: Context, c: Config, path: String): Book? {
+        val audio = mutableListOf<Pair<String, Entry>>()     // (chemin relatif pour le tri, fichier)
+        var images = emptyList<Entry>()
+        fun walk(p: String, prefix: String, depth: Int) {
+            val entries = list(ctx, c, p)
+            if (depth == 0) images = entries.filter { !it.isDir && it.ext in IMAGE_EXT }
+            entries.filter { isAudio(it) }.forEach { audio += ("$prefix${it.name}" to it) }
+            if (depth < 4) entries.filter { it.isDir && !skip(it.name) }
+                .forEach { walk(it.path, "$prefix${it.name}/", depth + 1) }
         }
-        c.roots.forEach { walk(it, 0) }
-        return books
+        walk(path, "", 0)
+        if (audio.isEmpty()) return null
+        val id = "nas:" + path.trimEnd('/')
+        val tracks = audio.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
+            .map { Track(urlFor(c, it.second.path), it.second.name) }
+        return Book(id, path.trimEnd('/').substringAfterLast('/'), localCover(ctx, c, id, images, tracks.first()), tracks)
     }
 
-    private fun makeBook(ctx: Context, c: Config, path: String, audio: List<Entry>, images: List<Entry>): Book {
-        val id = "nas:" + path.trimEnd('/')
-        val tracks = audio.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
-            .map { Track(urlFor(c, it.path), it.name) }
-        return Book(id, path.trimEnd('/').substringAfterLast('/'), localCover(ctx, c, id, images, tracks.first()), tracks)
+    /** Sous-dossiers d'un dossier (pour l'écran de navigation), triés, + nombre d'audios directement dedans. */
+    fun browse(ctx: Context, c: Config, path: String): Pair<List<Entry>, Int> {
+        val entries = list(ctx, c, path)
+        val dirs = entries.filter { it.isDir && !skip(it.name) }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+        return dirs to entries.count { isAudio(it) }
     }
 
     /**
@@ -174,10 +180,10 @@ object Nas {
      * à chaque problème (adresse, réseau, certificat, identifiants, dossier).
      */
     fun test(ctx: Context): String {
-        val c = config(ctx) ?: return "Renseigne l'adresse du NAS et au moins un dossier."
+        val c = config(ctx) ?: return "Renseigne l'adresse du NAS."
         val out = StringBuilder("Adresse utilisée : ${c.url}\n")
         if (c.user.isEmpty()) out.append("⚠ Pas d'utilisateur renseigné.\n")
-        for (root in c.roots) {
+        for (root in c.roots.ifEmpty { listOf("/") }) {
             out.append("\n$root\n")
             try {
                 val n = list(ctx, c, root).size

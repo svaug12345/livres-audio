@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         saveCurrent()
         var p = Store.progress(this, bk.id)
         if (p.finished || restart) p = Progress(speed = p.speed)
-        val items = Playback.mediaItems(bk)
+        val items = Playback.mediaItems(this, bk)
         // Reprise 10 s avant l'endroit où on s'était arrêté
         val start = (p.position - Playback.RESUME_REWIND_MS).coerceAtLeast(0)
         c.setMediaItems(items, p.index.coerceIn(0, items.size - 1), start)

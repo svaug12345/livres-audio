@@ -32,6 +32,11 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Dossier `play-store/` : icône 512 px, bannière 1024×500, textes de la fiche
 - Politique de confidentialité : https://baiji.fr/livres-audio/confidentialite.html
 
+## Nouveautés v1.9.0
+- NAS : plus d'analyse automatique ; on parcourt le NAS et on ajoute ses livres dossier par dossier (sous-dossiers inclus)
+- Onglet « À trier » : garder (dans la rubrique de son choix) ou retirer chaque dossier ajouté
+- Téléchargement des livres du NAS sur le téléphone (écoute hors ligne), suppression de la copie
+
 ## Nouveautés v1.8.1
 - NAS : test de connexion détaillé (message clair pour chaque problème), correction auto de l'adresse et des dossiers (/volume1/…)
 

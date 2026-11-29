@@ -31,6 +31,7 @@ class LibraryActivity : AppCompatActivity() {
         const val EXTRA_RESTART = "restart"     // true = reprendre depuis le début
         const val EXTRA_CURRENT = "current"     // livre en cours (mis en avant)
         const val HIDDEN_KEY = "HIDDEN"         // clé de la rubrique "Masqués"
+        const val INBOX_KEY = "INBOX"           // clé de la rubrique "À trier" (dossiers du NAS juste ajoutés)
     }
 
     private lateinit var b: ActivityLibraryBinding
@@ -70,7 +71,7 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         b.btnBack.setOnClickListener { finish() }
-        b.btnFolder.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
+        b.btnFolder.setOnClickListener { chooseSource() }
         b.btnRefresh.setOnClickListener { scan() }
         b.btnSort.setOnClickListener {
             val m = 1 - Store.sortMode(this)
@@ -115,23 +116,39 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     /** Livres de chaque onglet (rubriques non vides, puis Masqués), triés selon le réglage. */
+    /** Bouton dossier : choisir le dossier du téléphone, ou parcourir le NAS pour ajouter des livres. */
+    private fun chooseSource() {
+        val opts = mutableListOf(Opt("📱  Dossier du téléphone") { pickFolder.launch(Store.rootUri(this)) })
+        if (Nas.config(this) != null) opts += Opt("🗄  Ajouter des dossiers du NAS") {
+            startActivity(Intent(this, NasBrowserActivity::class.java))
+        } else opts += Opt("🗄  NAS : à régler d'abord dans ⋮ → Réglages") {}
+        OptionsSheet.show(this, "Ajouter des livres", listOf("Sources" to opts))
+    }
+
+    /** Un livre est "à trier" s'il vient d'être ajouté depuis le NAS (lui ou son dossier d'origine). */
+    private fun inInbox(b: Book, inbox: Set<String>) = b.id in inbox || (b.parentId != null && b.parentId in inbox)
+
     private fun groups(): LinkedHashMap<String, List<Book>> {
         val hidden = Store.hidden(this)
+        val inbox = Store.inbox(this)
         val sorted = if (Store.sortMode(this) == 0)
             Library.books.sortedByDescending { Store.lastPlayed(this, it.id) }   // tri stable : A→Z si jamais écouté
         else Library.books
         val out = LinkedHashMap<String, List<Book>>()
+        // « À trier » en premier : tant qu'un livre y est, il n'apparaît pas ailleurs
+        val toSort = sorted.filter { inInbox(it, inbox) }
+        if (toSort.isNotEmpty()) out[INBOX_KEY] = toSort
         for (cat in Category.values()) {
-            val list = sorted.filter { it.id !in hidden && Store.category(this, it) == cat }
+            val list = sorted.filter { it.id !in hidden && !inInbox(it, inbox) && Store.category(this, it) == cat }
             if (list.isNotEmpty()) out[cat.name] = list
         }
-        val hiddenBooks = sorted.filter { it.id in hidden }
+        val hiddenBooks = sorted.filter { it.id in hidden && !inInbox(it, inbox) }
         if (hiddenBooks.isNotEmpty()) out[HIDDEN_KEY] = hiddenBooks
         return out
     }
 
     private fun labelOf(key: String) =
-        if (key == HIDDEN_KEY) "Masqués" else runCatching { Category.valueOf(key).label }.getOrDefault(key)
+        if (key == HIDDEN_KEY) "Masqués" else if (key == INBOX_KEY) "À trier" else runCatching { Category.valueOf(key).label }.getOrDefault(key)
 
     /** Reconstruit les onglets (avec leur nombre de livres) puis la liste de l'onglet choisi. */
     private fun show() {
@@ -193,7 +210,10 @@ class LibraryActivity : AppCompatActivity() {
     /** Appui long : options rangées par groupes, séparés par un trait. */
     private fun showActions(book: Book) {
         val refresh = { show() }
-        OptionsSheet.show(this, book.displayTitle, listOf(
+        val groups = mutableListOf<Pair<String, List<Opt>>>()
+        // Livre « à trier » : on décide d'abord s'il reste dans la bibliothèque
+        if (inInbox(book, Store.inbox(this))) groups += "À trier" to inboxOptions(book)
+        groups += listOf(
             "Écouter" to listOf(
                 Opt("▶  Reprendre") { choose(book, restart = false) },
                 Opt("⏮  Écouter depuis le début") { choose(book, restart = true) },
@@ -207,7 +227,66 @@ class LibraryActivity : AppCompatActivity() {
                 Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, book) },
             ),
             "Suivi" to BookActions.tracking(this, book, refresh),
-        ))
+        )
+        if (book.isNas || book.parentId?.startsWith("nas:") == true) groups += "NAS" to nasOptions(book)
+        OptionsSheet.show(this, book.displayTitle, groups)
+    }
+
+    /** Dossier du NAS d'origine (pour un spectacle découpé, c'est celui du dossier parent). */
+    private fun nasFolderId(book: Book) = book.parentId ?: book.id
+
+    /** Garder (dans sa rubrique ou une autre) ou retirer un livre fraîchement ajouté. */
+    private fun inboxOptions(book: Book): List<Opt> {
+        val folder = nasFolderId(book)
+        val cat = Store.category(this, book)
+        return listOf(
+            Opt("✓  Garder dans « ${cat.label} »") { Store.setInbox(this, folder, false); show() },
+            Opt("🗂  Garder dans une autre rubrique…") {
+                val cats = Category.values()
+                AlertDialog.Builder(this)
+                    .setTitle("Ranger « ${book.displayTitle} » dans…")
+                    .setItems(cats.map { it.label }.toTypedArray()) { _, which ->
+                        Store.setCategory(this, folder, cats[which])
+                        Store.setInbox(this, folder, false)
+                        Library.rebuild(this)
+                        show()
+                    }
+                    .show()
+            },
+            Opt("✕  Ne pas garder (retirer)") { confirmRemove(book) },
+        )
+    }
+
+    /** Téléchargement sur le téléphone / suppression de la copie / retrait de la bibliothèque. */
+    private fun nasOptions(book: Book): List<Opt> {
+        val (ready, total) = Offline.progress(this, book)
+        val list = mutableListOf<Opt>()
+        if (ready < total) list += Opt(
+            if (ready == 0) "⬇  Télécharger sur le téléphone ($total fichiers)"
+            else "⬇  Finir le téléchargement ($ready/$total)"
+        ) {
+            val n = Offline.download(this, book)
+            Toast.makeText(this,
+                if (n > 0) "$n fichier(s) en téléchargement (voir la notification). Lecture hors ligne dès qu'ils sont prêts."
+                else "Téléchargement déjà en cours", Toast.LENGTH_LONG).show()
+        }
+        if (ready > 0) list += Opt("🗑  Supprimer du téléphone (${Offline.sizeMb(this, book)} Mo)") {
+            Offline.delete(this, book); show()
+        }
+        if (book.parentId == null || inInbox(book, Store.inbox(this)).not()) {
+            list += Opt("✕  Retirer de la bibliothèque") { confirmRemove(book) }
+        }
+        return list
+    }
+
+    private fun confirmRemove(book: Book) {
+        val folder = nasFolderId(book)
+        AlertDialog.Builder(this)
+            .setMessage("Retirer « ${folder.substringAfterLast('/')} » de la bibliothèque ?\n" +
+                "Les fichiers du NAS ne sont pas touchés ; la copie téléchargée sur le téléphone est effacée.")
+            .setPositiveButton("Retirer") { _, _ -> Library.removeNasBook(this, folder); show() }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 }
 
@@ -248,7 +327,9 @@ class LibraryAdapter(
         val left = book.remainingMs(p)
         val badges = listOfNotNull(
             if (isCurrent) "EN ÉCOUTE" else null,
-            if (book.isNas) "NAS" else null,
+            if (book.isNas || book.parentId?.startsWith("nas:") == true) Offline.progress(ctx, book).let { (r, t) ->
+                when { r == t -> "⬇ HORS LIGNE"; r > 0 -> "⬇ $r/$t"; else -> "NAS" }
+            } else null,
             if (reads > 0) "LU $reads×" else null,
         ).joinToString("  ·  ")
         val statusColor = ContextCompat.getColor(ctx, if (status == Status.IN_PROGRESS) R.color.accent else R.color.muted)
