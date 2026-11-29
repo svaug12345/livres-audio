@@ -13,9 +13,9 @@ import java.time.LocalDate
  */
 data class Track(val uri: String, val name: String, val duration: Long = 0)
 
-/** Les rubriques de la bibliothèque, dans l'ordre d'affichage. */
+/** Les rubriques (onglets) de la bibliothèque, dans l'ordre d'affichage. */
 enum class Category(val label: String) {
-    SERIES("Séries"), FILM("Films"), BOOK("Livres"), OTHER("Autres")
+    SERIES("Séries"), FILM("Films"), STANDUP("Stand-up"), BOOK("Livres"), OTHER("Autres")
 }
 
 /**
@@ -38,19 +38,23 @@ data class Book(
     /** Titre "propre" : "S - Hacks (2021) - mp3" → "Hacks (2021)". */
     val displayTitle: String
         get() = title
-            .replace(Regex("^[A-Za-z]\\s+-\\s+"), "")          // préfixe "S - ", "F - ", "L - "
+            .replace(Regex("^[A-Za-z]{1,2}\\s+-\\s+"), "")     // préfixe "S - ", "F - ", "SU - "…
             .replace(Regex("\\s*-\\s*mp3$", RegexOption.IGNORE_CASE), "")
             .trim()
             .ifEmpty { title }
 
     /**
      * Rubrique proposée par défaut (modifiable à la main ensuite) :
-     * préfixe du dossier "S - " / "F - " / "L - ", ou dossier du NAS ("1 - Series", "1 - Films").
+     * préfixe du dossier "S - " / "F - " / "SU - " (stand-up) / "L - ", mots "stand-up" ou "spectacle",
+     * ou dossier du NAS ("1 - Series", "1 - Films").
      */
     val defaultCategory: Category
         get() {
             val path = id.lowercase()
+            val t = title.lowercase()
             return when {
+                title.startsWith("SU - ") || t.contains("stand-up") || t.contains("standup") ||
+                    t.contains("spectacle") || (isNas && path.contains("stand")) -> Category.STANDUP
                 title.startsWith("S - ") -> Category.SERIES
                 title.startsWith("F - ") -> Category.FILM
                 title.startsWith("L - ") -> Category.BOOK
@@ -192,14 +196,13 @@ object Store {
         prefs(ctx).edit().putStringSet("hidden", set).apply()
     }
 
-    /** Rubriques repliées dans la bibliothèque (par nom). Les "Masqués" sont repliés par défaut. */
-    fun collapsed(ctx: Context): Set<String> =
-        prefs(ctx).getStringSet("collapsed", setOf("HIDDEN"))!!.toSet()
-    fun toggleCollapsed(ctx: Context, key: String) {
-        val set = collapsed(ctx).toMutableSet()
-        if (key in set) set -= key else set += key
-        prefs(ctx).edit().putStringSet("collapsed", set).apply()
-    }
+    /** Dernier onglet ouvert dans la bibliothèque (nom de la rubrique, ou "HIDDEN"). */
+    fun libraryTab(ctx: Context): String? = prefs(ctx).getString("tab_key", null)
+    fun setLibraryTab(ctx: Context, key: String) = prefs(ctx).edit().putString("tab_key", key).apply()
+
+    /** Amplification du volume en décibels (0 = désactivée). */
+    fun boostDb(ctx: Context): Int = prefs(ctx).getInt("boost", 0)
+    fun setBoostDb(ctx: Context, db: Int) = prefs(ctx).edit().putInt("boost", db).apply()
 
     /** Tri dans chaque rubrique : 0 = écoutés récemment d'abord, 1 = alphabétique. */
     fun sortMode(ctx: Context): Int = prefs(ctx).getInt("sort", 0)
@@ -329,4 +332,31 @@ fun formatHours(ms: Long): String {
     val h = totalMin / 60
     val m = totalMin % 60
     return if (h > 0) "%d h %02d".format(h, m) else "$m min"
+}
+
+/**
+ * Amplification du volume ("sur-volume"), partagée entre l'écran et le service.
+ * Le service applique la valeur avec un "LoudnessEnhancer" (effet audio d'Android
+ * qui augmente le gain au-delà du volume maximum du téléphone).
+ */
+object VolumeBoost {
+    /** Paliers proposés par le bouton, en décibels. +6 dB ≈ deux fois plus fort perçu. */
+    val LEVELS = intArrayOf(0, 6, 12)
+
+    @Volatile var db = 0
+    private var initDone = false
+
+    fun init(ctx: Context) {
+        if (initDone) return
+        initDone = true
+        db = Store.boostDb(ctx)
+    }
+
+    /** Passe au palier suivant (0 → +6 → +12 → 0) et le mémorise. */
+    fun next(ctx: Context): Int {
+        val i = LEVELS.indexOf(db)
+        db = LEVELS[(i + 1) % LEVELS.size]
+        Store.setBoostDb(ctx, db)
+        return db
+    }
 }

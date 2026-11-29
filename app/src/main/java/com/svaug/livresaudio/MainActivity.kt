@@ -70,7 +70,9 @@ class MainActivity : AppCompatActivity() {
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         SleepTimer.init(this)
+        VolumeBoost.init(this)
         setupButtons()
+        updateBoost()
     }
 
     // ------------------------------------------------------------------
@@ -191,6 +193,12 @@ class MainActivity : AppCompatActivity() {
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
         b.btnMore.setOnClickListener { showMoreMenu(it) }
+        b.btnBoost.setOnClickListener {
+            // Palier suivant ; le service l'applique dans la seconde
+            val db = VolumeBoost.next(this)
+            android.widget.Toast.makeText(this, if (db == 0) "Volume normal" else "Sur-volume +$db dB", android.widget.Toast.LENGTH_SHORT).show()
+            updateBoost()
+        }
 
         b.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, progress: Int, fromUser: Boolean) {
@@ -361,13 +369,13 @@ class MainActivity : AppCompatActivity() {
             val left = bk.remainingMs(p)
             val speed = c.playbackParameters.speed
             if (left < 0) {
-                b.txtBookLeft.text = "…"
-                b.txtBookLeftCaption.text = "calcul de la durée du livre"
+                b.txtBookLeft.text = ""
+                b.txtBookLeftCaption.text = "calcul de la durée…"
             } else {
                 b.txtBookLeft.text = formatHours((left / speed).toLong())
                 b.txtBookLeftCaption.text =
-                    if (abs(speed - 1f) < 0.01f) "restantes sur ${formatHours(bk.totalMs)}"
-                    else "restantes à ${speedLabel(speed)} · ${formatHours(left)} à 1x"
+                    if (abs(speed - 1f) < 0.01f) "restantes / ${formatHours(bk.totalMs)}"
+                    else "restantes à ${speedLabel(speed)}"
             }
         } else {
             b.bookProgress.progress = 0
@@ -390,6 +398,13 @@ class MainActivity : AppCompatActivity() {
         }
         val active = SleepTimer.endAt > 0 || SleepTimer.endOfTrack || SleepTimer.armedMinutes > 0
         b.btnTimer.setColorFilter(ContextCompat.getColor(this, if (active) R.color.accent else R.color.text))
+    }
+
+    /** Bouton sur-volume : teal + "+6" / "+12" quand il est actif. */
+    private fun updateBoost() {
+        val on = VolumeBoost.db > 0
+        b.boostLabel.text = if (on) "+${VolumeBoost.db}" else ""
+        b.boostIcon.setColorFilter(ContextCompat.getColor(this, if (on) R.color.accent else R.color.text))
     }
 
     /** 1.0 → "1.0x", 1.25 → "1.25x". */

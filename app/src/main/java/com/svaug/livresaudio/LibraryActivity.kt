@@ -14,11 +14,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.svaug.livresaudio.databinding.ActivityLibraryBinding
 import com.svaug.livresaudio.databinding.ItemBookBinding
-import com.svaug.livresaudio.databinding.ItemHeaderBinding
+import com.google.android.material.tabs.TabLayout
 import kotlin.math.roundToInt
 
 /**
- * Bibliothèque rangée en rubriques : Séries, Films, Livres, Autres (puis Masqués).
+ * Bibliothèque en onglets : Séries, Films, Stand-up, Livres, Autres (et Masqués).
+ * Seuls les onglets qui contiennent quelque chose sont affichés.
  * Chaque livre peut être changé de rubrique par un appui long.
  */
 class LibraryActivity : AppCompatActivity() {
@@ -32,6 +33,10 @@ class LibraryActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityLibraryBinding
     private lateinit var adapter: LibraryAdapter
+    /** Clés des onglets affichés (nom de la rubrique, ou HIDDEN), dans l'ordre. */
+    private var tabKeys = listOf<String>()
+    private var currentTab: String? = null
+    private var buildingTabs = false
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -53,7 +58,6 @@ class LibraryActivity : AppCompatActivity() {
             currentId = intent.getStringExtra(EXTRA_CURRENT),
             onClick = { choose(it, restart = false) },
             onLongClick = { showActions(it) },
-            onHeader = { key -> Store.toggleCollapsed(this, key); show() },
         )
         b.list.layoutManager = LinearLayoutManager(this)
         b.list.adapter = adapter
@@ -69,7 +73,19 @@ class LibraryActivity : AppCompatActivity() {
         }
         b.txtEmpty.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
 
+        b.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(t: TabLayout.Tab) {
+                if (buildingTabs) return                       // ignore les changements faits par le code
+                currentTab = tabKeys.getOrNull(t.position)
+                currentTab?.let { Store.setLibraryTab(this@LibraryActivity, it) }
+                show()
+            }
+            override fun onTabUnselected(t: TabLayout.Tab) {}
+            override fun onTabReselected(t: TabLayout.Tab) {}
+        })
+
         Library.load(this)
+        currentTab = Store.libraryTab(this)
         show()
         if (Store.rootUri(this) == null && Nas.config(this) == null) pickFolder.launch(null)   // premier lancement
         computeDurations()
@@ -80,29 +96,43 @@ class LibraryActivity : AppCompatActivity() {
         show()
     }
 
-    /** Construit la liste affichée : en-tête de rubrique, puis ses livres (si dépliée). */
-    private fun show() {
+    /** Livres de chaque onglet (rubriques non vides, puis Masqués), triés selon le réglage. */
+    private fun groups(): LinkedHashMap<String, List<Book>> {
         val hidden = Store.hidden(this)
-        val collapsed = Store.collapsed(this)
         val sorted = if (Store.sortMode(this) == 0)
             Library.books.sortedByDescending { Store.lastPlayed(this, it.id) }   // tri stable : A→Z si jamais écouté
         else Library.books
-
-        val rows = mutableListOf<Row>()
+        val out = LinkedHashMap<String, List<Book>>()
         for (cat in Category.values()) {
             val list = sorted.filter { it.id !in hidden && Store.category(this, it) == cat }
-            if (list.isEmpty()) continue
-            val folded = cat.name in collapsed
-            rows += Row.Header(cat.name, cat.label, list.size, folded)
-            if (!folded) list.forEach { rows += Row.Item(it) }
+            if (list.isNotEmpty()) out[cat.name] = list
         }
         val hiddenBooks = sorted.filter { it.id in hidden }
-        if (hiddenBooks.isNotEmpty()) {
-            val folded = HIDDEN_KEY in collapsed
-            rows += Row.Header(HIDDEN_KEY, "Masqués", hiddenBooks.size, folded)
-            if (!folded) hiddenBooks.forEach { rows += Row.Item(it) }
+        if (hiddenBooks.isNotEmpty()) out[HIDDEN_KEY] = hiddenBooks
+        return out
+    }
+
+    private fun labelOf(key: String) =
+        if (key == HIDDEN_KEY) "Masqués" else runCatching { Category.valueOf(key).label }.getOrDefault(key)
+
+    /** Reconstruit les onglets (avec leur nombre de livres) puis la liste de l'onglet choisi. */
+    private fun show() {
+        val groups = groups()
+        val keys = groups.keys.toList()
+        if (currentTab !in keys) currentTab = keys.firstOrNull()
+
+        buildingTabs = true
+        if (keys != tabKeys) {
+            b.tabs.removeAllTabs()
+            keys.forEach { b.tabs.addTab(b.tabs.newTab()) }
+            tabKeys = keys
         }
-        adapter.rows = rows
+        keys.forEachIndexed { i, k -> b.tabs.getTabAt(i)?.text = "${labelOf(k)} (${groups[k]!!.size})" }
+        b.tabs.getTabAt(keys.indexOf(currentTab).coerceAtLeast(0))?.select()
+        buildingTabs = false
+        b.tabs.visibility = if (keys.isEmpty()) View.GONE else View.VISIBLE
+
+        adapter.items = groups[currentTab] ?: emptyList()
         adapter.notifyDataSetChanged()
 
         b.txtEmpty.visibility = if (Library.books.isEmpty()) View.VISIBLE else View.GONE
@@ -199,49 +229,24 @@ class LibraryActivity : AppCompatActivity() {
     }
 }
 
-/** Une ligne de la liste : soit un en-tête de rubrique, soit un livre. */
-sealed class Row {
-    data class Header(val key: String, val label: String, val count: Int, val collapsed: Boolean) : Row()
-    data class Item(val book: Book) : Row()
-}
-
-/** Fait le lien entre les lignes et leur affichage (item_header.xml / item_book.xml). */
+/** Fait le lien entre les livres de l'onglet et les cartes affichées (item_book.xml). */
 class LibraryAdapter(
     val currentId: String?,
     private val onClick: (Book) -> Unit,
     private val onLongClick: (Book) -> Unit,
-    private val onHeader: (String) -> Unit,
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+) : RecyclerView.Adapter<LibraryAdapter.BookVH>() {
 
-    var rows: List<Row> = emptyList()
+    var items: List<Book> = emptyList()
 
-    class HeaderVH(val b: ItemHeaderBinding) : RecyclerView.ViewHolder(b.root)
     class BookVH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
 
-    override fun getItemCount() = rows.size
-    override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
+    override fun getItemCount() = items.size
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-        val inf = LayoutInflater.from(parent.context)
-        return if (viewType == 0) HeaderVH(ItemHeaderBinding.inflate(inf, parent, false))
-        else BookVH(ItemBookBinding.inflate(inf, parent, false))
-    }
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        BookVH(ItemBookBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
-    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        when (val row = rows[position]) {
-            is Row.Header -> bindHeader(holder as HeaderVH, row)
-            is Row.Item -> bindBook(holder as BookVH, row.book)
-        }
-    }
-
-    private fun bindHeader(h: HeaderVH, row: Row.Header) {
-        h.b.label.text = row.label
-        h.b.count.text = row.count.toString()
-        h.b.chevron.rotation = if (row.collapsed) -90f else 0f     // flèche vers la droite si replié
-        h.b.header.setOnClickListener { onHeader(row.key) }
-    }
-
-    private fun bindBook(h: BookVH, book: Book) {
+    override fun onBindViewHolder(h: BookVH, position: Int) {
+        val book = items[position]
         val ctx = h.itemView.context
         val p = Store.progress(ctx, book.id)
         val f = book.fraction(p)

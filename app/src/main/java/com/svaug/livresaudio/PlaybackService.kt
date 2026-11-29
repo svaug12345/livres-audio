@@ -8,6 +8,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -53,6 +54,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         SleepTimer.init(this)
+        VolumeBoost.init(this)
 
         // Les fichiers du NAS se lisent en http avec le mot de passe : on fabrique la "source"
         // à chaque lecture pour toujours utiliser les réglages à jour.
@@ -172,6 +174,42 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = save()
+
+        /** Le lecteur a changé de "session audio" : l'amplificateur doit être recréé dessus. */
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            releaseBoost()
+            applyBoost()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Sur-volume : LoudnessEnhancer augmente le gain au-delà du maximum du téléphone
+    // ------------------------------------------------------------------
+
+    private var enhancer: LoudnessEnhancer? = null
+    private var appliedDb = -1
+
+    /** Applique le palier choisi (appelé chaque seconde : ne fait rien s'il n'a pas changé). */
+    private fun applyBoost() {
+        val db = VolumeBoost.db
+        if (db == appliedDb && (enhancer != null || db == 0)) return
+        try {
+            if (db > 0 && enhancer == null && player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+                enhancer = LoudnessEnhancer(player.audioSessionId)   // branché sur le son de NOTRE lecteur
+            }
+            enhancer?.setTargetGain(db * 100)                         // unité : millibels (100 mB = 1 dB)
+            enhancer?.setEnabled(db > 0)
+            appliedDb = db
+        } catch (e: Exception) {
+            enhancer = null                                           // effet indisponible sur ce téléphone
+            appliedDb = db
+        }
+    }
+
+    private fun releaseBoost() {
+        try { enhancer?.release() } catch (_: Exception) {}
+        enhancer = null
+        appliedDb = -1
     }
 
     /** Boucle chaque seconde : stats, minuteur, sauvegarde, widget. */
@@ -182,6 +220,7 @@ class PlaybackService : MediaSessionService() {
             lastTick = now
             if (now - lastStatsFlush > 30_000) flushStats()
             checkSleepTimer()
+            applyBoost()
             if (player.isPlaying && now - lastSave > 3_000) save()
             if (player.isPlaying && now - lastWidget > 30_000) updateWidget()
             handler.postDelayed(this, 1_000)
@@ -336,6 +375,7 @@ class PlaybackService : MediaSessionService() {
         handler.removeCallbacks(tick)
         if (shakeOn) sensors.unregisterListener(shakeListener)
         wakeLock?.let { if (it.isHeld) it.release() }
+        releaseBoost()
         save()
         flushStats()
         Widget.update(this, false, null)
