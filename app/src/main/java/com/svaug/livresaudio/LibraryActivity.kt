@@ -14,6 +14,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.svaug.livresaudio.databinding.ActivityLibraryBinding
 import com.svaug.livresaudio.databinding.ItemBookBinding
+import com.svaug.livresaudio.databinding.ItemBookGridBinding
+import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.tabs.TabLayout
 import kotlin.math.roundToInt
 
@@ -59,8 +61,13 @@ class LibraryActivity : AppCompatActivity() {
             onClick = { choose(it, restart = false) },
             onLongClick = { showActions(it) },
         )
-        b.list.layoutManager = LinearLayoutManager(this)
         b.list.adapter = adapter
+        applyViewMode()
+        // Liste ⇄ grille d'affiches (2 colonnes), mémorisé
+        b.btnView.setOnClickListener {
+            Store.setGridView(this, !Store.gridView(this))
+            applyViewMode()
+        }
 
         b.btnBack.setOnClickListener { finish() }
         b.btnFolder.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
@@ -94,6 +101,17 @@ class LibraryActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         show()
+    }
+
+    /** Applique le mode d'affichage : grille de 2 colonnes ou liste. */
+    private fun applyViewMode() {
+        val grid = Store.gridView(this)
+        adapter.grid = grid
+        b.list.layoutManager = if (grid) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        b.btnView.setImageResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid)   // icône = l'autre mode
+        val pad = Ui.dp(this, if (grid) 7 else 0)
+        b.list.setPadding(pad, b.list.paddingTop, pad, b.list.paddingBottom)
+        adapter.notifyDataSetChanged()
     }
 
     /** Livres de chaque onglet (rubriques non vides, puis Masqués), triés selon le réglage. */
@@ -182,11 +200,7 @@ class LibraryActivity : AppCompatActivity() {
             ),
             "Présentation" to BookActions.presentation(this, book, refresh),
             "IA" to listOf(
-                Opt("🎤  Poser une question à voix haute") {
-                    val p = Store.progress(this, book.id)
-                    BookActions.askByVoice(this, book, p.index, p.position, dictation)
-                },
-                Opt("💬  Poser une question écrite") {
+                Opt("💬  Poser une question  🎤") {
                     val p = Store.progress(this, book.id)
                     BookActions.askQuestion(this, book, p.index, p.position, dictation)
                 },
@@ -197,64 +211,94 @@ class LibraryActivity : AppCompatActivity() {
     }
 }
 
-/** Fait le lien entre les livres de l'onglet et les cartes affichées (item_book.xml). */
+/**
+ * Fait le lien entre les livres de l'onglet et leur affichage :
+ * carte en liste (item_book.xml) ou affiche en grille (item_book_grid.xml).
+ */
 class LibraryAdapter(
     val currentId: String?,
     private val onClick: (Book) -> Unit,
     private val onLongClick: (Book) -> Unit,
-) : RecyclerView.Adapter<LibraryAdapter.BookVH>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var items: List<Book> = emptyList()
+    var grid = false
 
-    class BookVH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
+    class ListVH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
+    class GridVH(val b: ItemBookGridBinding) : RecyclerView.ViewHolder(b.root)
 
     override fun getItemCount() = items.size
+    override fun getItemViewType(position: Int) = if (grid) 1 else 0
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        BookVH(ItemBookBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inf = LayoutInflater.from(parent.context)
+        return if (viewType == 1) GridVH(ItemBookGridBinding.inflate(inf, parent, false))
+        else ListVH(ItemBookBinding.inflate(inf, parent, false))
+    }
 
-    override fun onBindViewHolder(h: BookVH, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val book = items[position]
-        val ctx = h.itemView.context
+        val ctx = holder.itemView.context
         val p = Store.progress(ctx, book.id)
         val f = book.fraction(p)
+        val pct = (f * 100).roundToInt()
         val status = Store.status(ctx, book.id)
         val reads = Store.readCount(ctx, book.id)
         val isCurrent = book.id == currentId
-
-        h.b.badges.text = listOfNotNull(
+        val left = book.remainingMs(p)
+        val badges = listOfNotNull(
             if (isCurrent) "EN ÉCOUTE" else null,
             if (book.isNas) "NAS" else null,
             if (reads > 0) "LU $reads×" else null,
         ).joinToString("  ·  ")
-        h.b.badges.visibility = if (h.b.badges.text.isEmpty()) View.GONE else View.VISIBLE
+        val statusColor = ContextCompat.getColor(ctx, if (status == Status.IN_PROGRESS) R.color.accent else R.color.muted)
 
-        h.b.title.text = book.displayTitle
-        h.b.info.text = buildString {
-            append("${book.tracks.size} fichier")
-            if (book.tracks.size > 1) append("s")
-            if (book.totalMs > 0) append(" · ${formatHours(book.totalMs)}")
-        }
-
-        h.b.progress.progress = (f * 1000).toInt()
-        h.b.status.text = when (status) {
-            Status.NEW -> "Pas encore commencé"
-            Status.DONE -> "Terminé ✓"
-            Status.IN_PROGRESS -> {
-                val left = book.remainingMs(p)
-                "${(f * 100).roundToInt()} %" + if (left >= 0) " · reste ${formatHours(left)}" else ""
+        // Éléments communs aux deux présentations
+        val card: com.google.android.material.card.MaterialCardView
+        when (holder) {
+            is ListVH -> {
+                val b = holder.b
+                card = b.card
+                b.badges.text = badges
+                b.badges.visibility = if (badges.isEmpty()) View.GONE else View.VISIBLE
+                b.title.text = book.displayTitle
+                b.info.text = buildString {
+                    append("${book.tracks.size} fichier")
+                    if (book.tracks.size > 1) append("s")
+                    if (book.totalMs > 0) append(" · ${book.hours(book.totalMs)}")
+                }
+                b.progress.progress = (f * 1000).toInt()
+                b.status.text = when (status) {
+                    Status.NEW -> "Pas encore commencé"
+                    Status.DONE -> "Terminé ✓"
+                    Status.IN_PROGRESS -> "$pct % écouté" + if (left >= 0) " · reste ${book.hours(left)}" else ""
+                }
+                b.status.setTextColor(statusColor)
+                Covers.load(ctx, book.cover, b.cover, 300)
             }
+            is GridVH -> {
+                val b = holder.b
+                card = b.card
+                b.badges.text = badges
+                b.badges.visibility = if (badges.isEmpty()) View.GONE else View.VISIBLE
+                b.title.text = book.displayTitle
+                b.progress.progress = (f * 1000).toInt()
+                b.status.text = when (status) {
+                    Status.NEW -> if (book.totalMs > 0) book.hours(book.totalMs) else "Nouveau"
+                    Status.DONE -> "Terminé ✓"
+                    Status.IN_PROGRESS -> "$pct %" + if (left >= 0) " · ${book.hours(left)}" else ""
+                }
+                b.status.setTextColor(statusColor)
+                Covers.load(ctx, book.cover, b.cover, 500)
+            }
+            else -> return
         }
-        h.b.status.setTextColor(
-            ContextCompat.getColor(ctx, if (status == Status.IN_PROGRESS) R.color.accent else R.color.muted)
-        )
 
-        Covers.load(ctx, book.cover, h.b.cover, 300)
-
+        // Livre en cours : contour teal et fond plus clair
         val d = ctx.resources.displayMetrics.density
-        h.b.card.strokeWidth = if (isCurrent) (2 * d).toInt() else 0
-        h.b.card.setCardBackgroundColor(ContextCompat.getColor(ctx, if (isCurrent) R.color.tealSoft else R.color.surface))
-        h.b.card.setOnClickListener { onClick(book) }
-        h.b.card.setOnLongClickListener { onLongClick(book); true }
+        card.strokeWidth = if (isCurrent) (2 * d).toInt() else 0
+        card.setCardBackgroundColor(ContextCompat.getColor(ctx, if (isCurrent) R.color.tealSoft else R.color.surface))
+        card.setOnClickListener { onClick(book) }
+        card.setOnLongClickListener { onLongClick(book); true }
     }
 }

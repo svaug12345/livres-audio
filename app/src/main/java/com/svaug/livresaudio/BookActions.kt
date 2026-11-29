@@ -90,73 +90,90 @@ object BookActions {
     }
 
     /**
-     * Affiche une réponse de l'IA après une petite fenêtre d'attente.
-     * Bouton « 🔊 Écouter » / « ⏹ Arrêter » ; speakNow = lecture à voix haute tout de suite
-     * (quand la question a été dictée : on reste "mains libres").
+     * Fenêtre qui affiche un texte de l'IA, avec :
+     * - « 🔊 Écouter » / « ⏹ Arrêter » (lecture à voix haute, ne ferme pas la fenêtre) ;
+     * - « ↻ Actualiser » si refresh est fourni (redemande à l'IA).
+     * speakNow = lecture immédiate (question dictée : on reste "mains libres").
      */
-    fun askAi(a: Activity, waitText: String, title: String, speakNow: Boolean = false, work: () -> String) {
+    fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null) {
+        val b = AlertDialog.Builder(a)
+            .setTitle(title)
+            .setMessage(text)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("🔊 Écouter", null)          // comportement défini plus bas
+            .setOnDismissListener { Voice.stop(a) }         // fermer = arrêter la voix
+        if (refresh != null) b.setNegativeButton("↻ Actualiser") { _, _ -> refresh() }
+        val dlg = b.create()
+        dlg.setOnShowListener {
+            val btn = dlg.getButton(AlertDialog.BUTTON_NEUTRAL)
+            fun label() { btn.text = if (Voice.speaking) "⏹ Arrêter" else "🔊 Écouter" }
+            fun play() { Voice.speak(a, text) { label() }; label() }
+            btn.setOnClickListener { if (Voice.speaking) Voice.stop(a) else play(); label() }
+            if (speakNow) play()
+        }
+        dlg.show()
+    }
+
+    /**
+     * Demande à l'IA (petite fenêtre d'attente), puis affiche la réponse.
+     * onSuccess permet de la mémoriser (résumés) ; refresh ajoute le bouton « ↻ Actualiser ».
+     */
+    fun askAi(
+        a: Activity, waitText: String, title: String, speakNow: Boolean = false,
+        onSuccess: ((String) -> Unit)? = null, refresh: (() -> Unit)? = null, work: () -> String,
+    ) {
         val wait = AlertDialog.Builder(a).setMessage(waitText).setCancelable(false).show()
         Claude.async(a, work) { r ->
             wait.dismiss()
-            val text = r.getOrElse { "Impossible : ${it.message}" }
-            val dlg = AlertDialog.Builder(a)
-                .setTitle(title)
-                .setMessage(text)
-                .setPositiveButton("OK", null)
-                .setNeutralButton("🔊 Écouter", null)      // comportement défini plus bas (ne ferme pas la fenêtre)
-                .setOnDismissListener { Voice.stop(a) }     // fermer = arrêter la voix
-                .create()
-            dlg.setOnShowListener {
-                val btn = dlg.getButton(AlertDialog.BUTTON_NEUTRAL)
-                fun label() { btn.text = if (Voice.speaking) "⏹ Arrêter" else "🔊 Écouter" }
-                fun play() { Voice.speak(a, text) { label() }; label() }
-                btn.setOnClickListener { if (Voice.speaking) Voice.stop(a) else play(); label() }
-                if (speakNow && r.isSuccess) play()
-            }
-            dlg.show()
+            r.onSuccess { onSuccess?.invoke(it) }
+            showText(a, title, r.getOrElse { "Impossible : ${it.message}" }, speakNow && r.isSuccess, refresh)
         }
     }
 
     /**
-     * Fenêtre pour taper une question, puis réponse de l'IA.
+     * Une seule fenêtre pour poser une question : on l'écrit, ou on touche 🎤 pour la dicter
+     * (dictée = envoi immédiat et réponse lue à voix haute).
      * index / positionMs = où on en est (pour éviter les spoilers).
      */
     fun askQuestion(a: Activity, book: Book, index: Int, positionMs: Long, dictation: Dictation) {
         val input = EditText(a).apply {
-            hint = "Ex. : Qui est ce personnage ? Que s'est-il passé avec… ?"
+            hint = "Ta question… (ou 🎤 pour la dire)"
             minLines = 2
         }
-        val box = FrameLayout(a).apply {
+        val mic = android.widget.ImageButton(a).apply {
+            setImageResource(R.drawable.ic_mic)
+            setColorFilter(androidx.core.content.ContextCompat.getColor(a, R.color.accent))
+            background = null
+            contentDescription = "Dicter la question"
+            val p = Ui.dp(a, 10)
+            setPadding(p, p, p, p)
+        }
+        // Champ de texte + micro côte à côte
+        val row = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
             val p = Ui.dp(a, 20)
-            setPadding(p, 0, p, 0)
-            addView(input)
+            setPadding(p, 0, Ui.dp(a, 8), 0)
+            addView(input, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(mic, android.widget.LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 52)))
         }
         val dlg = AlertDialog.Builder(a)
-            .setTitle("Question à l'IA")
-            .setView(box)
+            .setTitle("Question sur « ${book.displayTitle} »")
+            .setView(row)
             .setPositiveButton("Demander") { _, _ ->
                 val q = input.text.toString().trim()
                 if (q.isNotEmpty()) sendQuestion(a, book, index, positionMs, q, spoken = false)
             }
-            .setNeutralButton("🎤 Dicter", null)
             .setNegativeButton("Annuler", null)
             .create()
-        dlg.setOnShowListener {
-            // Dicter : la question comprise est envoyée tout de suite, et la réponse lue à voix haute
-            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                dlg.dismiss()
-                askByVoice(a, book, index, positionMs, dictation)
+        mic.setOnClickListener {
+            dlg.dismiss()
+            dictation.listen("Ta question sur « ${book.displayTitle} »") { q ->
+                sendQuestion(a, book, index, positionMs, q, spoken = true)
             }
         }
         dlg.show()
         input.requestFocus()
-    }
-
-    /** Question 100 % vocale : on dicte, l'IA répond à voix haute. */
-    fun askByVoice(a: Activity, book: Book, index: Int, positionMs: Long, dictation: Dictation) {
-        dictation.listen("Ta question sur « ${book.displayTitle} »") { q ->
-            sendQuestion(a, book, index, positionMs, q, spoken = true)
-        }
     }
 
     private fun sendQuestion(a: Activity, book: Book, index: Int, positionMs: Long, q: String, spoken: Boolean) =

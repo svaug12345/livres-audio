@@ -22,8 +22,8 @@
 
         <!-- La carte intérieure sert à arrondir les coins de la jaquette -->
         <com.google.android.material.card.MaterialCardView
-            android:layout_width="84dp"
-            android:layout_height="120dp"
+            android:layout_width="100dp"
+            android:layout_height="146dp"
             app:cardCornerRadius="8dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">

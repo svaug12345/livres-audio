@@ -305,8 +305,7 @@ class MainActivity : AppCompatActivity() {
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
             groups += "IA" to listOf(
-                Opt("🎤  Poser une question à voix haute") { BookActions.askByVoice(this, bk, index, pos, dictation) },
-                Opt("💬  Poser une question écrite") { BookActions.askQuestion(this, bk, index, pos, dictation) },
+                Opt("💬  Poser une question  🎤") { BookActions.askQuestion(this, bk, index, pos, dictation) },
                 Opt("📖  Résumé de ce que j'ai écouté") { summary(bk, index, pos, whole = true) },
                 Opt("🔖  Résumé du dernier chapitre") { summary(bk, index, pos, whole = false) },
                 Opt("👥  Personnages") {
@@ -337,10 +336,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Résumé par l'IA : de tout ce qui a été écouté, ou du dernier chapitre. */
-    private fun summary(bk: Book, index: Int, pos: Long, whole: Boolean) =
-        BookActions.askAi(this, "L'IA prépare le résumé…", if (whole) "Jusqu'ici" else "Dernier chapitre") {
-            Claude.summary(this, bk, Store.category(this, bk), index, pos, whole)
+    /**
+     * Résumé : si un résumé est déjà enregistré, on l'affiche tout de suite (gratuit, instantané)
+     * avec un bouton « ↻ Actualiser » ; sinon (ou si on actualise), on le demande à l'IA et on le garde.
+     */
+    private fun summary(bk: Book, index: Int, pos: Long, whole: Boolean, force: Boolean = false) {
+        val title = if (whole) "Jusqu'ici" else "Dernier chapitre"
+        val refresh = { summary(bk, index, pos, whole, force = true) }
+        val saved = Store.summary(this, bk.id, whole)
+        if (saved != null && !force) {
+            val date = java.text.SimpleDateFormat("d/MM à HH:mm", Locale.FRANCE).format(java.util.Date(saved.time))
+            val moved = if (saved.index != index) "\nTu as avancé depuis : ↻ pour mettre à jour." else ""
+            BookActions.showText(this, title,
+                "Résumé du $date, jusqu'à « ${saved.track} ».$moved\n\n${saved.text}", refresh = refresh)
+            return
         }
+        val track = bk.tracks.getOrNull(index)?.name ?: ""
+        BookActions.askAi(this, "L'IA prépare le résumé…", title,
+            onSuccess = { Store.saveSummary(this, bk.id, whole, Store.Summary(it, index, track, System.currentTimeMillis())) },
+            refresh = refresh,
+        ) { Claude.summary(this, bk, Store.category(this, bk), index, pos, whole) }
+    }
 
     // ------------------------------------------------------------------
     // Affichage
@@ -391,10 +407,12 @@ class MainActivity : AppCompatActivity() {
                 b.txtBookLeft.text = ""
                 b.txtBookLeftCaption.text = "calcul de la durée…"
             } else {
-                b.txtBookLeft.text = formatHours((left / speed).toLong())
+                b.txtBookLeft.text = (if (bk.durationApprox) "≈ " else "") + formatHours((left / speed).toLong())
+                // % écouté du livre entier
+                val pct = (bk.fraction(p) * 100).toInt()
                 b.txtBookLeftCaption.text =
-                    if (abs(speed - 1f) < 0.01f) "restantes / ${formatHours(bk.totalMs)}"
-                    else "restantes à ${speedLabel(speed)}"
+                    if (abs(speed - 1f) < 0.01f) "restantes / ${formatHours(bk.totalMs)} · $pct %"
+                    else "restantes à ${speedLabel(speed)} · $pct %"
             }
         } else {
             b.bookProgress.progress = 0

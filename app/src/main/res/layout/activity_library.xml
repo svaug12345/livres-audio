@@ -31,6 +31,12 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnView"
+            style="@style/TopIcon"
+            android:contentDescription="Changer l'affichage (liste / affiches)"
+            android:src="@drawable/ic_grid" />
+
+        <ImageButton
             android:id="@+id/btnSort"
             style="@style/TopIcon"
             android:contentDescription="Changer le tri"

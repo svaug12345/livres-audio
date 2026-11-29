@@ -25,6 +25,12 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.8.0
+- Durée estimée (≈) quand certains fichiers n'ont pas encore donné leur durée ; % écouté dans le lecteur et la bibliothèque
+- Bibliothèque : vue grille 2 colonnes centrée sur les affiches (bouton ▦ / ☰), affiches plus grandes en liste
+- Résumés et personnages gardés en mémoire, bouton « ↻ Actualiser »
+- Une seule option « Poser une question » avec un picto 🎤 pour dicter
+
 ## Nouveautés v1.7.2
 - Gemini TTS : consigne « lire mot pour mot » + nouvel essai si le modèle tente de répondre par écrit
 

@@ -42,10 +42,17 @@ class CharactersActivity : AppCompatActivity() {
             setOnClickListener { edit(-1) }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(Button(this).apply {
-            text = "✨ IA"
+            text = if (Store.charactersAiTime(this@CharactersActivity, book.id) > 0) "↻ Actualiser (IA)" else "✨ IA"
             setOnClickListener { generate() }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(row)
+
+        // Dernière mise à jour par l'IA (la liste est gardée en mémoire)
+        val t = Store.charactersAiTime(this, book.id)
+        if (t > 0) {
+            val date = java.text.SimpleDateFormat("d/MM à HH:mm", java.util.Locale.FRANCE).format(java.util.Date(t))
+            content.addView(Ui.text(this, "Mis à jour par l'IA le $date, jusqu'à « ${Store.charactersAiTrack(this, book.id)} »", 13, R.color.muted))
+        }
 
         if (list.isEmpty()) {
             content.addView(Ui.text(this,
@@ -107,6 +114,7 @@ class CharactersActivity : AppCompatActivity() {
             r.onSuccess { found ->
                 val known = list.map { it.name.lowercase() }.toSet()
                 list.addAll(found.filter { it.name.lowercase() !in known })
+                Store.setCharactersAi(this, book.id, book.tracks.getOrNull(track)?.name ?: "")
                 saveAndRender()
             }
             r.onFailure {

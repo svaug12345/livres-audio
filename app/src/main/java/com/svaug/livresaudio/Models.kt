@@ -74,14 +74,30 @@ data class Book(
             }
         }
 
-    /** Durée totale, ou 0 si on ne connaît pas encore la durée de tous les fichiers. */
+    /**
+     * Durée moyenne des fichiers dont on connaît la durée : sert à ESTIMER ceux qui manquent
+     * (certains fichiers ne donnent leur durée qu'à la lecture). 0 si aucune durée connue.
+     */
+    private val avgMs: Long
+        get() = tracks.filter { it.duration > 0 }.let { k -> if (k.isEmpty()) 0 else k.sumOf { it.duration } / k.size }
+
+    /** Durée d'un fichier : la vraie si connue, sinon l'estimation. */
+    private fun dur(t: Track) = if (t.duration > 0) t.duration else avgMs
+
+    /** true si la durée totale est une estimation (à afficher avec « ≈ »). */
+    val durationApprox: Boolean get() = tracks.any { it.duration <= 0 }
+
+    /** Durée totale (estimée si besoin), ou 0 si aucune durée n'est encore connue. */
     val totalMs: Long
-        get() = if (tracks.isNotEmpty() && tracks.all { it.duration > 0 }) tracks.sumOf { it.duration } else 0
+        get() = if (avgMs == 0L) 0 else tracks.sumOf { dur(it) }
 
     /** Temps déjà écouté (fichiers précédents + position dans le fichier en cours). */
     fun elapsedMs(p: Progress): Long =
         if (p.finished) totalMs
-        else tracks.take(p.index.coerceIn(0, tracks.size)).sumOf { it.duration } + p.position
+        else tracks.take(p.index.coerceIn(0, tracks.size)).sumOf { dur(it) } + p.position
+
+    /** "12 h 05" ou "≈ 12 h 05" si estimé. */
+    fun hours(ms: Long) = (if (durationApprox) "≈ " else "") + formatHours(ms)
 
     /** Temps restant dans le livre (vitesse 1x), ou -1 si inconnu. */
     fun remainingMs(p: Progress): Long =
@@ -273,6 +289,36 @@ object Store {
         list.forEach { arr.put(JSONObject().put("n", it.name).put("d", it.description)) }
         prefs(ctx).edit().putString("ch:$bookId", arr.toString()).apply()
     }
+
+    // ---------- Résumés de l'IA gardés en mémoire ----------
+
+    /** Un résumé enregistré : texte, fichier atteint au moment du résumé, date. */
+    data class Summary(val text: String, val index: Int, val track: String, val time: Long)
+
+    private fun summaryKey(bookId: String, whole: Boolean) = (if (whole) "sumA:" else "sumL:") + bookId
+
+    fun summary(ctx: Context, bookId: String, whole: Boolean): Summary? {
+        val raw = prefs(ctx).getString(summaryKey(bookId, whole), null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            Summary(o.getString("text"), o.optInt("i"), o.optString("tr"), o.optLong("t"))
+        }.getOrNull()
+    }
+
+    fun saveSummary(ctx: Context, bookId: String, whole: Boolean, s: Summary) {
+        val o = JSONObject().put("text", s.text).put("i", s.index).put("tr", s.track).put("t", s.time)
+        prefs(ctx).edit().putString(summaryKey(bookId, whole), o.toString()).apply()
+    }
+
+    /** Date de la dernière mise à jour des personnages par l'IA (0 = jamais). */
+    fun charactersAiTime(ctx: Context, bookId: String): Long = prefs(ctx).getLong("chT:$bookId", 0)
+    fun charactersAiTrack(ctx: Context, bookId: String): String = prefs(ctx).getString("chF:$bookId", "") ?: ""
+    fun setCharactersAi(ctx: Context, bookId: String, track: String) =
+        prefs(ctx).edit().putLong("chT:$bookId", System.currentTimeMillis()).putString("chF:$bookId", track).apply()
+
+    /** Affichage de la bibliothèque : true = grille 2 colonnes (affiches), false = liste. */
+    fun gridView(ctx: Context): Boolean = prefs(ctx).getBoolean("grid", false)
+    fun setGridView(ctx: Context, g: Boolean) = prefs(ctx).edit().putBoolean("grid", g).apply()
 
     // ---------- Réglages : Claude et NAS ----------
 
