@@ -72,8 +72,15 @@ object Library {
     @Synchronized
     fun rebuild(ctx: Context) {
         val selected = Store.nasSelected(ctx)
-        // Livres du NAS : seulement les dossiers choisis (nettoie les anciennes analyses automatiques)
-        books = raw.filter { !it.isNas || it.id.removePrefix("nas:") in selected }.flatMap { b ->
+        val excluded = Store.nasExcluded(ctx)
+        // Livres du NAS : seulement ceux qui sont dans un dossier choisi et pas retirés
+        // (nettoie aussi les anciennes analyses automatiques)
+        fun keep(b: Book): Boolean {
+            if (!b.isNas) return true
+            val p = b.id.removePrefix("nas:")
+            return p !in excluded && selected.any { p == it || p.startsWith("$it/") }
+        }
+        books = raw.filter { keep(it) }.flatMap { b ->
             if (b.tracks.size > 1 && Store.category(ctx, b) == Category.STANDUP && Store.splitStandup(ctx, b.id)) {
                 // Un "livre" par fichier : même jaquette que le dossier, titre = nom du fichier sans extension
                 b.tracks.map { t ->
@@ -125,32 +132,47 @@ object Library {
     }
 
     /**
-     * Ajoute un dossier du NAS comme livre (avec ses sous-dossiers), rangé dans « À trier ».
-     * Appel réseau : à lancer hors du fil principal. Renvoie le livre, ou null s'il n'y a aucun audio.
+     * Ajoute un dossier du NAS : chacun de ses (sous-)dossiers contenant de l'audio devient un livre,
+     * rangé dans « À trier ». Appel réseau : hors du fil principal. Renvoie les livres trouvés.
      */
-    fun addNasFolder(ctx: Context, path: String): Book? {
-        val cfg = Nas.config(ctx) ?: return null
-        val book = Nas.scanFolder(ctx, cfg, path) ?: return null
+    fun addNasFolder(ctx: Context, path: String): List<Book> {
+        val cfg = Nas.config(ctx) ?: return emptyList()
+        // Si on rajoute un dossier, on oublie les retraits faits dedans auparavant
+        Store.setNasExcluded(ctx, Store.nasExcluded(ctx).filterNot { it == path || it.startsWith("$path/") }.toSet())
+        val found = Nas.scanTree(ctx, cfg, path)
+        if (found.isEmpty()) return found
         load(ctx)
+        val ids = found.map { it.id }.toSet()
+        val before = raw.map { it.id }.toSet()
         synchronized(this) {
             val known = raw.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
-            val withDur = book.copy(tracks = book.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t })
-            raw = raw.filter { it.id != book.id } + withDur
+            raw = raw.filter { it.id !in ids } + found.map { b ->
+                b.copy(tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t })
+            }
         }
         Store.setNasSelected(ctx, path, true)
-        Store.setInbox(ctx, book.id, true)
+        found.filter { it.id !in before }.forEach { Store.setInbox(ctx, it.id, true) }   // les nouveaux sont « à trier »
         save(ctx)
         rebuild(ctx)
-        return book
+        return found
     }
 
-    /** Retire un livre du NAS de la bibliothèque (et efface ses fichiers téléchargés). */
+    /** Retire UN livre du NAS (il ne reviendra pas à l'actualisation) et efface sa copie téléchargée. */
     fun removeNasBook(ctx: Context, id: String) {
-        val b = raw.firstOrNull { it.id == id } ?: return
-        Offline.delete(ctx, b)
-        Store.setNasSelected(ctx, id.removePrefix("nas:"), false)
+        raw.firstOrNull { it.id == id }?.let { Offline.delete(ctx, it) }
+        Store.setNasExcluded(ctx, Store.nasExcluded(ctx) + id.removePrefix("nas:"))
         Store.setInbox(ctx, id, false)
         synchronized(this) { raw = raw.filter { it.id != id } }
+        save(ctx)
+        rebuild(ctx)
+    }
+
+    /** Retire un dossier choisi ET tous les livres qu'il contient. */
+    fun removeNasFolder(ctx: Context, path: String) {
+        val inside = raw.filter { it.isNas && it.id.removePrefix("nas:").let { p -> p == path || p.startsWith("$path/") } }
+        inside.forEach { Offline.delete(ctx, it); Store.setInbox(ctx, it.id, false) }
+        Store.setNasSelected(ctx, path, false)
+        synchronized(this) { raw = raw - inside.toSet() }
         save(ctx)
         rebuild(ctx)
     }
@@ -316,17 +338,20 @@ object Library {
         var nasError: String? = null
         // NAS : on ne relit QUE les dossiers choisis à la main (rapide, pas de bazar).
         // Un dossier injoignable garde sa version précédente.
+        val excluded = Store.nasExcluded(ctx)
+        val before = raw.map { it.id }.toSet()
         val nas = Nas.config(ctx)?.let { cfg ->
-            Store.nasSelected(ctx).mapNotNull { path ->
-                val old = raw.firstOrNull { it.id == "nas:$path" }
+            Store.nasSelected(ctx).flatMap { root ->
                 try {
-                    Nas.scanFolder(ctx, cfg, path) ?: old
+                    Nas.scanTree(ctx, cfg, root, excluded)
                 } catch (e: Exception) {
                     nasError = e.message ?: "NAS injoignable"
-                    old
+                    raw.filter { it.isNas && it.id.removePrefix("nas:").let { p -> p == root || p.startsWith("$root/") } }
                 }
-            }
+            }.distinctBy { it.id }
         } ?: emptyList()
+        // Nouveaux dossiers apparus sur le NAS depuis la dernière fois : « à trier »
+        nas.filter { it.id !in before }.forEach { Store.setInbox(ctx, it.id, true) }
 
         // On garde les durées déjà connues (fichiers identiques = même adresse)
         val known = raw.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }

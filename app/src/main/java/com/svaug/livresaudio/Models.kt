@@ -237,6 +237,14 @@ object Store {
         prefs(ctx).edit().putStringSet("nas_sel", set).apply()
     }
 
+    /** Dossiers du NAS retirés un par un (ils ne reviennent pas à l'actualisation). */
+    fun nasExcluded(ctx: Context): Set<String> = prefs(ctx).getStringSet("nas_excl", emptySet())!!.toSet()
+    fun setNasExcluded(ctx: Context, paths: Set<String>) = prefs(ctx).edit().putStringSet("nas_excl", paths).apply()
+
+    /** true si ce chemin est un dossier choisi, ou se trouve dedans. */
+    fun nasCovered(ctx: Context, path: String): Boolean =
+        nasSelected(ctx).any { path == it || path.startsWith("$it/") }
+
     /** Livres ajoutés mais pas encore triés (onglet « À trier »). */
     fun inbox(ctx: Context): Set<String> = prefs(ctx).getStringSet("inbox", emptySet())!!.toSet()
     fun setInbox(ctx: Context, bookId: String, on: Boolean) {

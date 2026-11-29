@@ -12,8 +12,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36   // exigé par Google Play pour toute nouvelle appli depuis le 31/08/2026
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 13
-        versionName = "1.9.0"
+        versionCode = 14
+        versionName = "1.9.1"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour

@@ -56,24 +56,35 @@ class NasBrowserActivity : AppCompatActivity() {
         })
         if (path != "/") addRow("⬆  Dossier parent", null) { open(parent(path)) }
 
-        // Ajouter le dossier ouvert lui-même (utile s'il contient directement des fichiers audio)
+        // Ajouter le dossier ouvert lui-même : lui (s'il a de l'audio) + chaque sous-dossier avec de l'audio
         if (path != "/") {
             val here = path.trimEnd('/')
-            val already = here in selected
+            val covered = Store.nasCovered(this, here)
             addRow(
-                if (already) "✓  Ce dossier est dans la bibliothèque" else "＋  Ajouter ce dossier" +
-                    if (audioHere > 0) " ($audioHere fichiers audio ici + sous-dossiers)" else " (avec ses sous-dossiers)",
+                if (covered) "✓  Ce dossier est dans la bibliothèque"
+                else "＋  Ajouter ce dossier" + if (audioHere > 0) " ($audioHere fichiers ici)" else "",
                 null, accent = true,
-            ) { if (!already) add(here) }
+            ) { if (!covered) add(here) }
+            content.addView(Ui.text(this,
+                "Chaque dossier (ou sous-dossier) qui contient des fichiers audio devient un livre séparé.",
+                13, R.color.muted))
         }
 
         Ui.section(this, content, "Sous-dossiers (${dirs.size})")
         if (dirs.isEmpty()) content.addView(Ui.text(this, "Aucun sous-dossier.", 14, R.color.muted))
         dirs.forEach { d ->
             val p = d.path.trimEnd('/')
-            val on = p in selected
+            val on = p in selected                          // choisi lui-même
+            val inside = !on && Store.nasCovered(this, p)   // inclus via un dossier parent
             // Appui sur le nom = ouvrir ; appui sur ＋ / ✓ = ajouter / retirer
-            addRow("📁  ${d.name}", if (on) "✓" else "＋", onAction = { if (on) remove(p) else add(p) }) { open(p) }
+            addRow("📁  ${d.name}", if (on || inside) "✓" else "＋",
+                onAction = {
+                    when {
+                        on -> remove(p)
+                        inside -> Toast.makeText(this, "Déjà inclus par un dossier parent", Toast.LENGTH_SHORT).show()
+                        else -> add(p)
+                    }
+                }) { open(p) }
         }
     }
 
@@ -108,8 +119,8 @@ class NasBrowserActivity : AppCompatActivity() {
         Claude.async(this, { Library.addNasFolder(this, p) }) { r ->
             wait.dismiss()
             val msg = r.fold(
-                { b -> if (b == null) "Aucun fichier audio dans ce dossier ni ses sous-dossiers."
-                       else "Ajouté dans « À trier » : ${b.tracks.size} fichier(s)." },
+                { list -> if (list.isEmpty()) "Aucun fichier audio dans ce dossier ni ses sous-dossiers."
+                          else "${list.size} livre(s) ajouté(s) dans « À trier »." },
                 { "Impossible : ${it.message}" },
             )
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -119,8 +130,8 @@ class NasBrowserActivity : AppCompatActivity() {
 
     private fun remove(p: String) {
         AlertDialog.Builder(this)
-            .setMessage("Retirer « ${p.substringAfterLast('/')} » de la bibliothèque ?\n(Les fichiers du NAS ne sont pas touchés.)")
-            .setPositiveButton("Retirer") { _, _ -> Library.removeNasBook(this, "nas:$p"); open(path) }
+            .setMessage("Retirer « ${p.substringAfterLast('/')} » et tous les livres qu'il contient ?\n(Les fichiers du NAS ne sont pas touchés.)")
+            .setPositiveButton("Retirer") { _, _ -> Library.removeNasFolder(this, p); open(path) }
             .setNegativeButton("Annuler", null)
             .show()
     }

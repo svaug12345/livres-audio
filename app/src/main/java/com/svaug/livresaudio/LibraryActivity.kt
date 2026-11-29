@@ -283,6 +283,7 @@ class LibraryActivity : AppCompatActivity() {
         val folder = nasFolderId(book)
         AlertDialog.Builder(this)
             .setMessage("Retirer « ${folder.substringAfterLast('/')} » de la bibliothèque ?\n" +
+                "(Seulement ce livre ; il ne reviendra pas à l'actualisation.)\n" +
                 "Les fichiers du NAS ne sont pas touchés ; la copie téléchargée sur le téléphone est effacée.")
             .setPositiveButton("Retirer") { _, _ -> Library.removeNasBook(this, folder); show() }
             .setNegativeButton("Annuler", null)

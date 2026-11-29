@@ -117,25 +117,28 @@ object Nas {
     fun isAudio(e: Entry) = !e.isDir && e.ext in AUDIO_EXT
 
     /**
-     * Un dossier choisi à la main = un livre, AVEC tous ses sous-dossiers (4 niveaux max) :
-     * ex. « Hacks (2021) » contenant « Saison 1 », « Saison 2 »… Renvoie null s'il n'y a aucun audio.
+     * Dossier choisi à la main : on le parcourt avec tous ses sous-dossiers (5 niveaux max),
+     * et CHAQUE dossier qui contient directement des fichiers audio devient un livre à part.
+     * Ex. « Hacks (2021) » → « Saison 1 », « Saison 2 »… = autant de livres.
+     * Les chemins de "excluded" (livres retirés à la main) sont ignorés.
      */
-    fun scanFolder(ctx: Context, c: Config, path: String): Book? {
-        val audio = mutableListOf<Pair<String, Entry>>()     // (chemin relatif pour le tri, fichier)
-        var images = emptyList<Entry>()
-        fun walk(p: String, prefix: String, depth: Int) {
+    fun scanTree(ctx: Context, c: Config, root: String, excluded: Set<String> = emptySet()): List<Book> {
+        val books = mutableListOf<Book>()
+        fun walk(p: String, depth: Int) {
             val entries = list(ctx, c, p)
-            if (depth == 0) images = entries.filter { !it.isDir && it.ext in IMAGE_EXT }
-            entries.filter { isAudio(it) }.forEach { audio += ("$prefix${it.name}" to it) }
-            if (depth < 4) entries.filter { it.isDir && !skip(it.name) }
-                .forEach { walk(it.path, "$prefix${it.name}/", depth + 1) }
+            val audio = entries.filter { isAudio(it) }
+            val clean = p.trimEnd('/')
+            if (audio.isNotEmpty() && clean !in excluded) {
+                val id = "nas:$clean"
+                val tracks = audio.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+                    .map { Track(urlFor(c, it.path), it.name) }
+                val images = entries.filter { !it.isDir && it.ext in IMAGE_EXT }
+                books += Book(id, clean.substringAfterLast('/'), localCover(ctx, c, id, images, tracks.first()), tracks)
+            }
+            if (depth < 5) entries.filter { it.isDir && !skip(it.name) }.forEach { walk(it.path, depth + 1) }
         }
-        walk(path, "", 0)
-        if (audio.isEmpty()) return null
-        val id = "nas:" + path.trimEnd('/')
-        val tracks = audio.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
-            .map { Track(urlFor(c, it.second.path), it.second.name) }
-        return Book(id, path.trimEnd('/').substringAfterLast('/'), localCover(ctx, c, id, images, tracks.first()), tracks)
+        walk(root, 0)
+        return books
     }
 
     /** Sous-dossiers d'un dossier (pour l'écran de navigation), triés, + nombre d'audios directement dedans. */
