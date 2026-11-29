@@ -286,6 +286,9 @@ object Store {
     const val NAS_PASS = "nas_pass"
     const val NAS_ROOTS = "nas_roots"
     const val DEFAULT_MODEL = "claude-sonnet-5-5"
+    const val VOICE_ENGINE = "voice_engine"     // "android" (défaut) ou "chirp"
+    const val CHIRP_KEY = "chirp_key"           // clé API Google Cloud (Text-to-Speech)
+    const val CHIRP_VOICE = "chirp_voice"       // ex. "Charon"
 }
 
 /**

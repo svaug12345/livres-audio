@@ -33,6 +33,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityLibraryBinding
     private lateinit var adapter: LibraryAdapter
+    private val dictation = Dictation(this)
     /** Clés des onglets affichés (nom de la rubrique, ou HIDDEN), dans l'ordre. */
     private var tabKeys = listOf<String>()
     private var currentTab: String? = null
@@ -181,9 +182,13 @@ class LibraryActivity : AppCompatActivity() {
             ),
             "Présentation" to BookActions.presentation(this, book, refresh),
             "IA" to listOf(
-                Opt("💬  Poser une question") {
+                Opt("🎤  Poser une question à voix haute") {
                     val p = Store.progress(this, book.id)
-                    BookActions.askQuestion(this, book, p.index, p.position)
+                    BookActions.askByVoice(this, book, p.index, p.position, dictation)
+                },
+                Opt("💬  Poser une question écrite") {
+                    val p = Store.progress(this, book.id)
+                    BookActions.askQuestion(this, book, p.index, p.position, dictation)
                 },
                 Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, book) },
             ),

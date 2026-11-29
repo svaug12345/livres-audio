@@ -25,6 +25,11 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.7.0
+- Question à l'IA dictée à voix haute, réponse lue automatiquement
+- Bouton « Écouter » sur toutes les réponses et résumés de l'IA (le livre se met en pause pendant la lecture)
+- Voix : synthèse du téléphone ou Google Chirp 3 HD (clé Google Cloud, choix parmi 30 voix)
+
 ## Nouveautés v1.6.0
 - Menus d'options plus compacts
 - IA : poser une question libre sur le livre (sans spoiler)

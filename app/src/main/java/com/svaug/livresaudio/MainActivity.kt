@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
         else { pendingBookId = id; pendingRestart = restart }   // traité dès la connexion
     }
 
+    /** Dictée vocale (doit être créée avec l'écran). */
+    private val dictation = Dictation(this)
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -302,7 +305,8 @@ class MainActivity : AppCompatActivity() {
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
             groups += "IA" to listOf(
-                Opt("💬  Poser une question") { BookActions.askQuestion(this, bk, index, pos) },
+                Opt("🎤  Poser une question à voix haute") { BookActions.askByVoice(this, bk, index, pos, dictation) },
+                Opt("💬  Poser une question écrite") { BookActions.askQuestion(this, bk, index, pos, dictation) },
                 Opt("📖  Résumé de ce que j'ai écouté") { summary(bk, index, pos, whole = true) },
                 Opt("🔖  Résumé du dernier chapitre") { summary(bk, index, pos, whole = false) },
                 Opt("👥  Personnages") {

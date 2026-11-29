@@ -23,6 +23,8 @@ class SettingsActivity : AppCompatActivity() {
         field(Store.CLAUDE_MODEL, "Modèle (vide = ${Store.DEFAULT_MODEL})")
         hint("La clé se crée sur console.anthropic.com → API Keys. Elle reste sur ce téléphone.")
 
+        voiceSection()
+
         Ui.section(this, content, "NAS (WebDAV)")
         field(Store.NAS_URL, "Adresse, ex. http://192.168.1.161:5005")
         field(Store.NAS_USER, "Utilisateur")
@@ -54,6 +56,48 @@ class SettingsActivity : AppCompatActivity() {
         }
         fields[key] = e
         content.addView(e)
+    }
+
+    /** Voix de l'IA : moteur du téléphone ou Google Chirp 3 HD, choix de la voix, test. */
+    private fun voiceSection() {
+        Ui.section(this, content, "Voix de l'IA (réponses lues à voix haute)")
+        val group = android.widget.RadioGroup(this)
+        val phone = android.widget.RadioButton(this).apply { text = "Voix du téléphone (gratuite, sans internet)"; id = 1 }
+        val chirp = android.widget.RadioButton(this).apply { text = "Google Chirp 3 HD (plus naturelle)"; id = 2 }
+        group.addView(phone)
+        group.addView(chirp)
+        group.check(if (Store.str(this, Store.VOICE_ENGINE) == "chirp") 2 else 1)
+        group.setOnCheckedChangeListener { _, checked ->
+            Store.setStr(this, Store.VOICE_ENGINE, if (checked == 2) "chirp" else "android")
+        }
+        content.addView(group)
+
+        field(Store.CHIRP_KEY, "Clé API Google Cloud (pour Chirp)", secret = true)
+
+        // Liste des voix Chirp françaises (H = homme, F = femme)
+        val names = Voice.CHIRP_VOICES
+        val spinner = android.widget.Spinner(this)
+        spinner.adapter = android.widget.ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            names.map { "$it (${if (it in Voice.FEMALE) "F" else "H"})" },
+        )
+        spinner.setSelection(names.indexOf(Store.str(this, Store.CHIRP_VOICE).ifBlank { "Charon" }).coerceAtLeast(0))
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) =
+                Store.setStr(this@SettingsActivity, Store.CHIRP_VOICE, names[pos])
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        }
+        content.addView(Ui.text(this, "Voix Chirp :", 14, R.color.muted))
+        content.addView(spinner)
+        hint("Chirp : console.cloud.google.com → activer « Cloud Text-to-Speech API » → Identifiants → Créer une clé API. " +
+            "En cas de souci, l'appli utilise la voix du téléphone.")
+        content.addView(Button(this).apply {
+            text = "🔊 Tester la voix"
+            setOnClickListener {
+                saveAll()
+                Voice.speak(this@SettingsActivity, "Bonjour ! Voici la voix qui lira les réponses de l'IA.")
+            }
+        })
     }
 
     private fun hint(s: String) = content.addView(Ui.text(this, s, 13, R.color.muted))
