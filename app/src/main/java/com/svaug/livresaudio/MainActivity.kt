@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
     private val pickBook = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra(LibraryActivity.EXTRA_BOOK_ID) ?: return@registerForActivityResult
         val restart = r.data?.getBooleanExtra(LibraryActivity.EXTRA_RESTART, false) ?: false
-        if (controller != null) openBook(id, play = true, restart = restart)
+        // On charge le livre SANS lancer la lecture : le son d'une autre appli n'est pas coupé
+        if (controller != null) openBook(id, play = false, restart = restart)
         else { pendingBookId = id; pendingRestart = restart }   // traité dès la connexion
     }
 
@@ -104,7 +105,7 @@ class MainActivity : AppCompatActivity() {
         val c = controller ?: return
         pendingBookId?.let { id ->
             pendingBookId = null
-            openBook(id, play = true, restart = pendingRestart)
+            openBook(id, play = false, restart = pendingRestart)
         }
         if (c.mediaItemCount > 0) {
             book = Library.find(this, Playback.bookIdOf(c.currentMediaItem))

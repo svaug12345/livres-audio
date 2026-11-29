@@ -7,6 +7,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.ToneGenerator
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
@@ -94,6 +95,45 @@ class PlaybackService : MediaSessionService() {
 
         lastTick = SystemClock.elapsedRealtime()
         handler.post(tick)
+        // Écoute les sons joués sur le téléphone (pour se mettre en pause si une autre appli en joue)
+        audioManager.registerAudioPlaybackCallback(playbackWatcher, handler)
+    }
+
+    // ------------------------------------------------------------------
+    // Une autre appli joue du son → pause
+    // ------------------------------------------------------------------
+    //
+    // Normalement Android gère ça avec le "focus audio" (ExoPlayer se met déjà en pause quand
+    // une appli bien élevée le demande). Mais certaines applis jouent du son sans le demander :
+    // on surveille donc aussi la liste des sons en cours. Si un 2e son "média" joue en même temps
+    // que nous pendant plus d'1,5 s, on se met en pause.
+
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    /** Pas de contrôle avant ce moment (le temps qu'une autre appli s'arrête quand on reprend). */
+    private var ignoreOthersUntil = 0L
+    /** Une seule pause automatique par reprise de lecture (pas de ping-pong si l'autre appli insiste). */
+    private var othersCheckArmed = false
+
+    private val playbackWatcher = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            if (mediaPlayers(configs) < 2 || !shouldCheckOthers()) return
+            // On vérifie de nouveau 1,5 s plus tard (évite les faux positifs : changement de fichier, bip…)
+            handler.postDelayed({
+                if (shouldCheckOthers() && mediaPlayers(audioManager.activePlaybackConfigurations) >= 2) {
+                    othersCheckArmed = false
+                    player.pause()
+                }
+            }, 1_500)
+        }
+    }
+
+    private fun shouldCheckOthers() =
+        othersCheckArmed && player.isPlaying && SystemClock.elapsedRealtime() >= ignoreOthersUntil
+
+    /** Nombre de sons "média" (musique, vidéo, jeu…) en cours, nous compris. */
+    private fun mediaPlayers(configs: List<AudioPlaybackConfiguration>) = configs.count {
+        val u = it.audioAttributes.usage
+        u == android.media.AudioAttributes.USAGE_MEDIA || u == android.media.AudioAttributes.USAGE_GAME
     }
 
     private val callback = object : MediaSession.Callback {
@@ -138,6 +178,9 @@ class PlaybackService : MediaSessionService() {
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.endOfTrack = false
             // "playWhenReady" = intention de jouer (ne bascule pas entre deux fichiers, contrairement à isPlaying)
             if (playWhenReady) {
+                // Surveillance des autres applis réactivée, après 3 s pour leur laisser le temps de s'arrêter
+                othersCheckArmed = true
+                ignoreOthersUntil = SystemClock.elapsedRealtime() + 3_000
                 // Reprise après une pause : on recule de 10 s pour retrouver le fil
                 if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 2_000) {
                     player.seekTo((player.currentPosition - Playback.RESUME_REWIND_MS).coerceAtLeast(0))
@@ -353,6 +396,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun beep() {
+        ignoreOthersUntil = SystemClock.elapsedRealtime() + 3_000   // notre bip n'est pas "une autre appli"
         try {
             val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 60)
             tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
@@ -374,6 +418,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         if (shakeOn) sensors.unregisterListener(shakeListener)
+        audioManager.unregisterAudioPlaybackCallback(playbackWatcher)
         wakeLock?.let { if (it.isHeld) it.release() }
         releaseBoost()
         save()
