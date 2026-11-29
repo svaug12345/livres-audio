@@ -25,6 +25,9 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.7.2
+- Gemini TTS : consigne « lire mot pour mot » + nouvel essai si le modèle tente de répondre par écrit
+
 ## Nouveautés v1.7.1
 - Voix Google : si la clé est refusée par Cloud Text-to-Speech (clé AI Studio), bascule automatique sur Gemini TTS (mêmes voix)
 - La lecture commence dès le premier morceau prêt

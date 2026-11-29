@@ -221,15 +221,22 @@ object Voice {
      * On essaie le modèle actuel puis l'ancien, au cas où l'un n'existe plus.
      */
     private fun synthesizeGemini(ctx: Context, key: String, text: String): ByteArray {
+        // Gemini TTS peut croire qu'on lui parle ("Bonjour !…") et essayer de répondre par écrit,
+        // ce qu'il refuse ("Model tried to generate text"). On lui dit donc clairement de LIRE le texte.
+        val prompt = "Lis à voix haute, mot pour mot, d'un ton naturel et posé, le texte suivant :\n\n$text"
         val body = JSONObject()
             .put("contents", org.json.JSONArray().put(JSONObject().put("parts",
-                org.json.JSONArray().put(JSONObject().put("text", text)))))
+                org.json.JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject()
                 .put("responseModalities", org.json.JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
                     .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName(ctx))))))
         var last: Exception? = null
-        for (model in listOf("gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")) {
+        // Chaque modèle est essayé 2 fois : la génération est un peu aléatoire,
+        // un 2e essai suffit souvent quand il s'est "trompé" (texte au lieu d'audio).
+        val attempts = listOf("gemini-3.1-flash-tts-preview", "gemini-3.1-flash-tts-preview",
+            "gemini-2.5-flash-preview-tts", "gemini-2.5-flash-preview-tts")
+        for (model in attempts) {
             try {
                 val req = Request.Builder()
                     .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
