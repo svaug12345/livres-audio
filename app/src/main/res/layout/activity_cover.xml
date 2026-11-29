@@ -44,7 +44,7 @@
         android:layout_height="wrap_content"
         android:background="@color/tealSoft"
         android:padding="8dp"
-        android:text="Touche une image pour l'agrandir, puis appui long dessus pour la choisir."
+        android:text="Appui long sur l&apos;image voulue pour la choisir (agrandie, c&apos;est plus net)."
         android:textColor="@color/text"
         android:textSize="13sp" />
 

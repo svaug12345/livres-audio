@@ -12,42 +12,35 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.tabs.TabLayout
 import com.svaug.livresaudio.databinding.ActivityLibraryBinding
 import com.svaug.livresaudio.databinding.ItemBookBinding
+import com.svaug.livresaudio.databinding.ItemHeaderBinding
 import kotlin.math.roundToInt
 
-/** Écran Bibliothèque : onglets par statut, cartes de livres, actions par appui long. */
+/**
+ * Bibliothèque rangée en rubriques : Séries, Films, Livres, Autres (puis Masqués).
+ * Chaque livre peut être changé de rubrique par un appui long.
+ */
 class LibraryActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_BOOK_ID = "book_id"     // livre choisi (renvoyé au lecteur)
         const val EXTRA_RESTART = "restart"     // true = reprendre depuis le début
         const val EXTRA_CURRENT = "current"     // livre en cours (mis en avant)
-
-        // Les onglets, dans l'ordre d'affichage
-        private const val TAB_IN_PROGRESS = 0
-        private const val TAB_NEW = 1
-        private const val TAB_DONE = 2
-        private const val TAB_ALL = 3
-        private const val TAB_HIDDEN = 4
-        private val TAB_NAMES = listOf("En cours", "Nouveaux", "Terminés", "Tous", "Masqués")
+        const val HIDDEN_KEY = "HIDDEN"         // clé de la rubrique "Masqués"
     }
 
     private lateinit var b: ActivityLibraryBinding
-    private lateinit var adapter: BookAdapter
-    private var tab = TAB_ALL
+    private lateinit var adapter: LibraryAdapter
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            // On garde l'autorisation de lecture du dossier pour toujours (même après redémarrage)
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             Store.setRootUri(this, uri)
             scan()
         }
     }
 
-    /** Retour de l'écran de couverture : on ré-affiche. */
     private val coverResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { show() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,10 +49,11 @@ class LibraryActivity : AppCompatActivity() {
         setContentView(b.root)
         padForSystemBars(b.root)
 
-        adapter = BookAdapter(
+        adapter = LibraryAdapter(
             currentId = intent.getStringExtra(EXTRA_CURRENT),
             onClick = { choose(it, restart = false) },
             onLongClick = { showActions(it) },
+            onHeader = { key -> Store.toggleCollapsed(this, key); show() },
         )
         b.list.layoutManager = LinearLayoutManager(this)
         b.list.adapter = adapter
@@ -67,91 +61,78 @@ class LibraryActivity : AppCompatActivity() {
         b.btnBack.setOnClickListener { finish() }
         b.btnFolder.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
         b.btnRefresh.setOnClickListener { scan() }
-        b.txtEmpty.setOnClickListener { if (Library.books.isEmpty()) pickFolder.launch(Store.rootUri(this)) }
+        b.btnSort.setOnClickListener {
+            val m = 1 - Store.sortMode(this)
+            Store.setSortMode(this, m)
+            Toast.makeText(this, if (m == 0) "Tri : écoutés récemment" else "Tri : A → Z", Toast.LENGTH_SHORT).show()
+            show()
+        }
+        b.txtEmpty.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
 
         Library.load(this)
-
-        // Onglet de départ : le dernier utilisé, sinon "En cours" s'il y a des livres commencés
-        TAB_NAMES.forEach { b.tabs.addTab(b.tabs.newTab().setText(it)) }
-        tab = Store.libraryTab(this).takeIf { it >= 0 }
-            ?: if (filtered(TAB_IN_PROGRESS).isNotEmpty()) TAB_IN_PROGRESS else TAB_ALL
-        b.tabs.getTabAt(tab)?.select()
-        b.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(t: TabLayout.Tab) {
-                tab = t.position
-                Store.setLibraryTab(this@LibraryActivity, tab)
-                show()
-            }
-            override fun onTabUnselected(t: TabLayout.Tab) {}
-            override fun onTabReselected(t: TabLayout.Tab) {}
-        })
-
         show()
-        if (Store.rootUri(this) == null) pickFolder.launch(null)   // premier lancement
+        if (Store.rootUri(this) == null && Nas.config(this) == null) pickFolder.launch(null)   // premier lancement
         computeDurations()
     }
 
     override fun onResume() {
         super.onResume()
-        show()   // les avancements ont pu bouger
+        show()
     }
 
-    /** Livres de l'onglet demandé. Les livres masqués n'apparaissent que dans "Masqués". */
-    private fun filtered(t: Int): List<Book> {
-        val hidden = Store.hidden(this)
-        return Library.books.filter { bk ->
-            val isHidden = bk.id in hidden
-            when (t) {
-                TAB_HIDDEN -> isHidden
-                TAB_ALL -> !isHidden
-                else -> !isHidden && Store.status(this, bk.id) == when (t) {
-                    TAB_IN_PROGRESS -> Status.IN_PROGRESS
-                    TAB_NEW -> Status.NEW
-                    else -> Status.DONE
-                }
-            }
-        }
-    }
-
+    /** Construit la liste affichée : en-tête de rubrique, puis ses livres (si dépliée). */
     private fun show() {
-        // Compteurs dans les onglets : "En cours (3)"
-        TAB_NAMES.forEachIndexed { i, name -> b.tabs.getTabAt(i)?.text = "$name (${filtered(i).size})" }
+        val hidden = Store.hidden(this)
+        val collapsed = Store.collapsed(this)
+        val sorted = if (Store.sortMode(this) == 0)
+            Library.books.sortedByDescending { Store.lastPlayed(this, it.id) }   // tri stable : A→Z si jamais écouté
+        else Library.books
 
-        val list = filtered(tab)
-        adapter.items = list
-        adapter.notifyDataSetChanged()
-        b.txtEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-        b.txtEmpty.text = when {
-            Store.rootUri(this) == null ->
-                "Touche ici pour choisir le dossier qui contient tes livres audio.\n\nChaque sous-dossier = un livre ou une série."
-            Library.books.isEmpty() ->
-                "Aucun fichier audio trouvé.\n\nTouche ici pour choisir un autre dossier, ou ↻ pour actualiser."
-            tab == TAB_HIDDEN -> "Aucun livre masqué.\n\nAppui long sur un livre → Masquer."
-            else -> "Rien dans cet onglet."
+        val rows = mutableListOf<Row>()
+        for (cat in Category.values()) {
+            val list = sorted.filter { it.id !in hidden && Store.category(this, it) == cat }
+            if (list.isEmpty()) continue
+            val folded = cat.name in collapsed
+            rows += Row.Header(cat.name, cat.label, list.size, folded)
+            if (!folded) list.forEach { rows += Row.Item(it) }
         }
+        val hiddenBooks = sorted.filter { it.id in hidden }
+        if (hiddenBooks.isNotEmpty()) {
+            val folded = HIDDEN_KEY in collapsed
+            rows += Row.Header(HIDDEN_KEY, "Masqués", hiddenBooks.size, folded)
+            if (!folded) hiddenBooks.forEach { rows += Row.Item(it) }
+        }
+        adapter.rows = rows
+        adapter.notifyDataSetChanged()
+
+        b.txtEmpty.visibility = if (Library.books.isEmpty()) View.VISIBLE else View.GONE
+        b.txtEmpty.text = if (Store.rootUri(this) == null && Nas.config(this) == null)
+            "Touche ici pour choisir le dossier qui contient tes livres audio.\n\nChaque sous-dossier = un livre, une série ou un film.\nLe NAS se règle dans ⋮ → Réglages."
+        else
+            "Aucun fichier audio trouvé.\n\nTouche ici pour choisir un autre dossier, ou ↻ pour actualiser."
     }
 
-    /** Analyse le dossier dans un fil séparé (pour ne pas figer l'écran). */
+    /** Analyse téléphone + NAS dans un fil séparé (pour ne pas figer l'écran). */
     private fun scan() {
-        val root = Store.rootUri(this) ?: run { pickFolder.launch(null); return }
+        if (Store.rootUri(this) == null && Nas.config(this) == null) { pickFolder.launch(null); return }
         b.scanning.visibility = View.VISIBLE
         b.btnRefresh.isEnabled = false
         Thread {
-            val result = runCatching { Library.scan(applicationContext, root) }
+            val result = runCatching { Library.scan(applicationContext) }
             runOnUiThread {
                 b.scanning.visibility = View.GONE
                 b.btnRefresh.isEnabled = true
-                result.onSuccess { Toast.makeText(this, "${it.size} livre(s) trouvé(s)", Toast.LENGTH_SHORT).show() }
-                result.onFailure {
-                    Toast.makeText(this, "Impossible de lire le dossier : ${it.message}", Toast.LENGTH_LONG).show()
+                result.onSuccess { r ->
+                    val msg = "${r.count} livre(s)" + (r.nasError?.let { "\nNAS non mis à jour : $it" } ?: "")
+                    Toast.makeText(this, msg, if (r.nasError != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                 }
+                result.onFailure { Toast.makeText(this, "Analyse impossible : ${it.message}", Toast.LENGTH_LONG).show() }
                 show()
                 computeDurations()
             }
         }.start()
     }
 
-    /** Durées des fichiers calculées en arrière-plan ; la liste se met à jour au fur et à mesure. */
     private fun computeDurations() {
         Library.computeDurationsAsync(this) { runOnUiThread { if (!isFinishing) show() } }
     }
@@ -166,23 +147,24 @@ class LibraryActivity : AppCompatActivity() {
         val status = Store.status(this, book.id)
         val hidden = book.id in Store.hidden(this)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions += "▶  Reprendre où j'en étais" to { choose(book, restart = false) }
+        actions += "▶  Reprendre" to { choose(book, restart = false) }
         actions += "⏮  Écouter depuis le début" to { choose(book, restart = true) }
+        actions += "🗂  Rubrique : ${Store.category(this, book).label}…" to { askCategory(book) }
         actions += "🖼  Changer la couverture" to {
             coverResult.launch(Intent(this, CoverSearchActivity::class.java).putExtra(CoverSearchActivity.EXTRA_BOOK_ID, book.id))
         }
+        actions += "✨  Que écouter ensuite ? (Claude)" to { recommend(book) }
         if (status != Status.DONE) actions += "✓  Marquer comme terminé" to {
             val p = Store.progress(this, book.id)
             Store.saveProgress(this, book.id, p.copy(index = book.tracks.size - 1, finished = true))
             show()
         }
-        if (status != Status.NEW) actions += "↺  Marquer comme nouveau" to {
+        if (status != Status.NEW) actions += "↺  Marquer comme non commencé" to {
             Store.resetProgress(this, book.id)
             show()
         }
-        actions += (if (hidden) "👁  Ne plus masquer" else "🙈  Masquer ce livre") to {
+        actions += (if (hidden) "👁  Ne plus masquer" else "🙈  Masquer") to {
             Store.setHidden(this, book.id, !hidden)
-            Toast.makeText(this, if (hidden) "Livre de nouveau visible" else "Livre masqué (onglet « Masqués »)", Toast.LENGTH_SHORT).show()
             show()
         }
         AlertDialog.Builder(this)
@@ -190,26 +172,76 @@ class LibraryActivity : AppCompatActivity() {
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .show()
     }
+
+    /** Changer la rubrique d'un livre (Séries / Films / Livres / Autres). */
+    private fun askCategory(book: Book) {
+        val cats = Category.values()
+        AlertDialog.Builder(this)
+            .setTitle("Ranger « ${book.displayTitle} » dans…")
+            .setSingleChoiceItems(cats.map { it.label }.toTypedArray(), cats.indexOf(Store.category(this, book))) { d, which ->
+                Store.setCategory(this, book.id, cats[which])
+                d.dismiss()
+                show()
+            }
+            .show()
+    }
+
+    private fun recommend(book: Book) {
+        val wait = AlertDialog.Builder(this).setMessage("Claude réfléchit…").setCancelable(false).show()
+        Claude.async(this, { Claude.recommend(this, book) }) { r ->
+            wait.dismiss()
+            AlertDialog.Builder(this)
+                .setTitle("Que écouter ensuite ?")
+                .setMessage(r.getOrElse { "Impossible : ${it.message}" })
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
 }
 
-/** Fait le lien entre la liste des livres et les cartes affichées (item_book.xml). */
-class BookAdapter(
+/** Une ligne de la liste : soit un en-tête de rubrique, soit un livre. */
+sealed class Row {
+    data class Header(val key: String, val label: String, val count: Int, val collapsed: Boolean) : Row()
+    data class Item(val book: Book) : Row()
+}
+
+/** Fait le lien entre les lignes et leur affichage (item_header.xml / item_book.xml). */
+class LibraryAdapter(
     val currentId: String?,
     private val onClick: (Book) -> Unit,
     private val onLongClick: (Book) -> Unit,
-) : RecyclerView.Adapter<BookAdapter.VH>() {
+    private val onHeader: (String) -> Unit,
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    var items: List<Book> = emptyList()
+    var rows: List<Row> = emptyList()
 
-    class VH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
+    class HeaderVH(val b: ItemHeaderBinding) : RecyclerView.ViewHolder(b.root)
+    class BookVH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        VH(ItemBookBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    override fun getItemCount() = rows.size
+    override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
 
-    override fun getItemCount() = items.size
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inf = LayoutInflater.from(parent.context)
+        return if (viewType == 0) HeaderVH(ItemHeaderBinding.inflate(inf, parent, false))
+        else BookVH(ItemBookBinding.inflate(inf, parent, false))
+    }
 
-    override fun onBindViewHolder(h: VH, position: Int) {
-        val book = items[position]
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is Row.Header -> bindHeader(holder as HeaderVH, row)
+            is Row.Item -> bindBook(holder as BookVH, row.book)
+        }
+    }
+
+    private fun bindHeader(h: HeaderVH, row: Row.Header) {
+        h.b.label.text = row.label
+        h.b.count.text = row.count.toString()
+        h.b.chevron.rotation = if (row.collapsed) -90f else 0f     // flèche vers la droite si replié
+        h.b.header.setOnClickListener { onHeader(row.key) }
+    }
+
+    private fun bindBook(h: BookVH, book: Book) {
         val ctx = h.itemView.context
         val p = Store.progress(ctx, book.id)
         val f = book.fraction(p)
@@ -217,10 +249,9 @@ class BookAdapter(
         val reads = Store.readCount(ctx, book.id)
         val isCurrent = book.id == currentId
 
-        // Badges en capitales au-dessus du titre
         h.b.badges.text = listOfNotNull(
             if (isCurrent) "EN ÉCOUTE" else null,
-            book.kind?.uppercase(),
+            if (book.isNas) "NAS" else null,
             if (reads > 0) "LU $reads×" else null,
         ).joinToString("  ·  ")
         h.b.badges.visibility = if (h.b.badges.text.isEmpty()) View.GONE else View.VISIBLE
@@ -247,7 +278,6 @@ class BookAdapter(
 
         Covers.load(ctx, book.cover, h.b.cover, 300)
 
-        // Livre en cours : contour teal et fond plus clair
         val d = ctx.resources.displayMetrics.density
         h.b.card.strokeWidth = if (isCurrent) (2 * d).toInt() else 0
         h.b.card.setCardBackgroundColor(ContextCompat.getColor(ctx, if (isCurrent) R.color.tealSoft else R.color.surface))

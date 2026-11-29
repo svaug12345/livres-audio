@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bibliothèque : onglets par statut + cartes de livres -->
+<!-- Bibliothèque : rubriques Séries / Films / Livres / Autres + cartes de livres -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -31,6 +31,12 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnSort"
+            style="@style/TopIcon"
+            android:contentDescription="Changer le tri"
+            android:src="@drawable/ic_sort" />
+
+        <ImageButton
             android:id="@+id/btnRefresh"
             style="@style/TopIcon"
             android:contentDescription="Actualiser"
@@ -42,18 +48,6 @@
             android:contentDescription="Choisir le dossier"
             android:src="@drawable/ic_folder" />
     </LinearLayout>
-
-    <!-- Onglets : En cours / Nouveaux / Terminés / Tous / Masqués (remplis dans le code) -->
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tabs"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/bg"
-        app:tabGravity="start"
-        app:tabIndicatorColor="@color/accent"
-        app:tabMode="scrollable"
-        app:tabSelectedTextColor="@color/accent"
-        app:tabTextColor="@color/muted" />
 
     <View
         android:layout_width="match_parent"

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget : seules certaines vues simples sont autorisées (LinearLayout, ImageView, TextView…) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <ImageView
+        android:id="@+id/wCover"
+        android:layout_width="64dp"
+        android:layout_height="90dp"
+        android:contentDescription="Ouvrir l'appli"
+        android:scaleType="centerCrop" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/wTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/wLeft"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/accent"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/wRew"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Reculer de 30 secondes"
+                android:padding="6dp"
+                android:src="@drawable/ic_replay30" />
+
+            <ImageView
+                android:id="@+id/wPlay"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/play_bg"
+                android:contentDescription="Lecture / pause"
+                android:padding="12dp"
+                android:src="@drawable/ic_play"
+                android:tint="@color/onAccent" />
+
+            <ImageView
+                android:id="@+id/wFwd"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Avancer de 30 secondes"
+                android:padding="6dp"
+                android:src="@drawable/ic_forward30" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

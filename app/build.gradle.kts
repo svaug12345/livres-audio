@@ -12,8 +12,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 35
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -56,4 +56,6 @@ dependencies {
     // - session   : la notification, l'écran verrouillé, les boutons du casque Bluetooth
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    // OkHttp : requêtes web (NAS en WebDAV, API Claude, téléchargement des couvertures)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

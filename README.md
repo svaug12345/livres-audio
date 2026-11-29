@@ -25,6 +25,14 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.2.0
+- Bibliothèque en rubriques Séries / Films / Livres / Autres (repliables, rubrique modifiable par appui long), tri récents / A→Z
+- Couverture : capture exacte de l'image visée dans Google Images (ou fichier d'origine s'il est plus net)
+- Reprise 10 s avant l'arrêt ; temps restant affiché en grand
+- Widget (jaquette, lecture/pause, ±30 s), reprise par secousse 30 s après l'arrêt du minuteur
+- Statistiques d'écoute ; Claude : personnages sans spoiler et recommandations
+- Lecture directe depuis le NAS (WebDAV) — réglages dans ⋮ → Réglages
+
 ## Compilation
 GitHub Actions compile l'APK à chaque push sur `main` et le publie dans **Releases**.
 ⚠️ Augmenter `versionCode` / `versionName` dans `app/build.gradle.kts` à chaque mise à jour.

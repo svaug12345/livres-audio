@@ -16,7 +16,9 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.LivresAudio">
+        android:theme="@style/Theme.LivresAudio"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic : autorise le http "simple" vers le NAS de la maison -->
 
         <!-- Écran principal = le lecteur -->
         <activity
@@ -39,6 +41,31 @@
             android:name=".CoverSearchActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity android:name=".CharactersActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".StatsActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+        <!-- Widget de l'écran d'accueil -->
+        <receiver
+            android:name=".AudioWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- Reçoit les boutons du widget (et du casque) même quand l'appli est fermée -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Le service qui joue l'audio, même appli fermée ou écran éteint -->
         <service

@@ -3,18 +3,25 @@ package com.svaug.livresaudio
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 
 /**
- * Un fichier audio d'un livre (uri = adresse "content://" donnée par Android).
- * duration = durée en ms, 0 tant qu'on ne la connaît pas encore.
+ * Un fichier audio d'un livre.
+ * uri = "content://…" (téléphone) ou "http://…" (NAS) ; duration en ms (0 = pas encore connue).
  */
 data class Track(val uri: String, val name: String, val duration: Long = 0)
 
+/** Les rubriques de la bibliothèque, dans l'ordre d'affichage. */
+enum class Category(val label: String) {
+    SERIES("Séries"), FILM("Films"), BOOK("Livres"), OTHER("Autres")
+}
+
 /**
- * Un livre = un sous-dossier du dossier racine.
- * id = l'adresse du dossier (unique et stable tant qu'on ne le renomme pas).
- * autoCover = jaquette trouvée dans le dossier ; customCover = jaquette choisie à la main.
+ * Un livre = un dossier contenant des fichiers audio.
+ * id = adresse du dossier ("content://…" pour le téléphone, "nas:/chemin" pour le NAS).
+ * autoCover = jaquette trouvée automatiquement ; customCover = jaquette choisie à la main.
  */
 data class Book(
     val id: String,
@@ -26,20 +33,31 @@ data class Book(
     /** La jaquette affichée : celle choisie à la main en priorité. */
     val cover: String? get() = customCover ?: autoCover
 
+    val isNas: Boolean get() = id.startsWith("nas:")
+
     /** Titre "propre" : "S - Hacks (2021) - mp3" → "Hacks (2021)". */
     val displayTitle: String
         get() = title
-            .replace(Regex("^[A-Za-z]\\s+-\\s+"), "")          // préfixe "S - ", "F - "
+            .replace(Regex("^[A-Za-z]\\s+-\\s+"), "")          // préfixe "S - ", "F - ", "L - "
             .replace(Regex("\\s*-\\s*mp3$", RegexOption.IGNORE_CASE), "")
             .trim()
             .ifEmpty { title }
 
-    /** Type déduit du préfixe de dossier : "S - …" = série, "F - …" = film. */
-    val kind: String?
-        get() = when {
-            title.startsWith("S - ") -> "Série"
-            title.startsWith("F - ") -> "Film"
-            else -> null
+    /**
+     * Rubrique proposée par défaut (modifiable à la main ensuite) :
+     * préfixe du dossier "S - " / "F - " / "L - ", ou dossier du NAS ("1 - Series", "1 - Films").
+     */
+    val defaultCategory: Category
+        get() {
+            val path = id.lowercase()
+            return when {
+                title.startsWith("S - ") -> Category.SERIES
+                title.startsWith("F - ") -> Category.FILM
+                title.startsWith("L - ") -> Category.BOOK
+                isNas && path.contains("serie") -> Category.SERIES
+                isNas && path.contains("film") -> Category.FILM
+                else -> Category.BOOK
+            }
         }
 
     /** Durée totale, ou 0 si on ne connaît pas encore la durée de tous les fichiers. */
@@ -62,7 +80,6 @@ data class Book(
         else p.fraction(tracks.size)
 }
 
-/** Statut d'un livre, comme dans Smart AudioBook Player. */
 enum class Status { NEW, IN_PROGRESS, DONE }
 
 /**
@@ -76,19 +93,19 @@ data class Progress(
     val speed: Float = 1f,
     val finished: Boolean = false,
 ) {
-    /** Nombre de fichiers écoutés, à virgule : 31.9 = 31 fichiers finis + 90 % du 32e. */
-    fun filesDone(): Double =
-        index + if (duration > 0) position.toDouble() / duration else 0.0
+    fun filesDone(): Double = index + if (duration > 0) position.toDouble() / duration else 0.0
 
-    /** Avancement de 0 à 1 compté en fichiers (quand on ne connaît pas les durées). */
     fun fraction(count: Int): Float =
         if (finished) 1f else if (count == 0) 0f else (filesDone() / count).toFloat().coerceIn(0f, 1f)
 }
 
+/** Un personnage (nom + description), pour s'y retrouver dans l'histoire. */
+data class Character(val name: String, val description: String)
+
 /**
- * Petites données sauvegardées sur le téléphone (SharedPreferences) :
- * dossier racine, livre en cours, progression, couvertures choisies,
- * livres masqués, compteur de lectures, minuteur.
+ * Toutes les petites données sauvegardées sur le téléphone (SharedPreferences).
+ * Clés : "p:" progression, "n:" nb de lectures, "c:" couverture, "k:" rubrique,
+ * "t:" dernière écoute, "s:" temps écouté, "ch:" personnages (+ id du livre).
  */
 object Store {
     private fun prefs(ctx: Context) =
@@ -102,26 +119,19 @@ object Store {
 
     // ---------- Progression ----------
 
-    /** Lit la progression d'un livre (stockée en JSON sous la clé "p:" + id). */
     fun progress(ctx: Context, bookId: String): Progress {
         val raw = prefs(ctx).getString("p:$bookId", null) ?: return Progress()
         return try {
             val o = JSONObject(raw)
-            Progress(
-                index = o.optInt("i"),
-                position = o.optLong("p"),
-                duration = o.optLong("d"),
-                speed = o.optDouble("s", 1.0).toFloat(),
-                finished = o.optBoolean("f"),
-            )
+            Progress(o.optInt("i"), o.optLong("p"), o.optLong("d"), o.optDouble("s", 1.0).toFloat(), o.optBoolean("f"))
         } catch (e: Exception) {
             Progress()
         }
     }
 
     /**
-     * Sauvegarde la progression. Si le livre passe de "en cours" à "terminé",
-     * on augmente son compteur de lectures (une seule fois par écoute complète).
+     * Sauvegarde la progression et la date de dernière écoute.
+     * Si le livre passe à "terminé" : compteur de lectures +1 et date de fin notée (statistiques).
      */
     @Synchronized
     fun saveProgress(ctx: Context, bookId: String, p: Progress) {
@@ -129,12 +139,17 @@ object Store {
         val o = JSONObject()
             .put("i", p.index).put("p", p.position).put("d", p.duration)
             .put("s", p.speed.toDouble()).put("f", p.finished)
-        val edit = prefs(ctx).edit().putString("p:$bookId", o.toString())
-        if (p.finished && !old.finished) edit.putInt("n:$bookId", readCount(ctx, bookId) + 1)
+        val edit = prefs(ctx).edit()
+            .putString("p:$bookId", o.toString())
+            .putLong("t:$bookId", System.currentTimeMillis())
+        if (p.finished && !old.finished) {
+            edit.putInt("n:$bookId", readCount(ctx, bookId) + 1)
+            val events = doneEvents(ctx).put(JSONObject().put("id", bookId).put("t", System.currentTimeMillis()))
+            edit.putString("done", events.toString())
+        }
         edit.apply()
     }
 
-    /** Remet un livre à l'état "nouveau" (on garde la vitesse choisie). */
     fun resetProgress(ctx: Context, bookId: String) {
         val speed = progress(ctx, bookId).speed
         prefs(ctx).edit().remove("p:$bookId").apply()
@@ -145,16 +160,15 @@ object Store {
         val p = progress(ctx, bookId)
         return when {
             p.finished -> Status.DONE
-            p.index == 0 && p.position < 5_000 -> Status.NEW   // moins de 5 s écoutées = pas commencé
+            p.index == 0 && p.position < 5_000 -> Status.NEW
             else -> Status.IN_PROGRESS
         }
     }
 
-    // ---------- Compteur de lectures complètes ----------
-
+    fun lastPlayed(ctx: Context, bookId: String): Long = prefs(ctx).getLong("t:$bookId", 0)
     fun readCount(ctx: Context, bookId: String): Int = prefs(ctx).getInt("n:$bookId", 0)
 
-    // ---------- Couverture choisie à la main ----------
+    // ---------- Couverture, rubrique, masquage ----------
 
     fun customCover(ctx: Context, bookId: String): String? = prefs(ctx).getString("c:$bookId", null)
     fun setCustomCover(ctx: Context, bookId: String, uri: String?) {
@@ -163,7 +177,13 @@ object Store {
         e.apply()
     }
 
-    // ---------- Livres masqués ----------
+    fun category(ctx: Context, book: Book): Category =
+        prefs(ctx).getString("k:${book.id}", null)
+            ?.let { runCatching { Category.valueOf(it) }.getOrNull() }
+            ?: book.defaultCategory
+
+    fun setCategory(ctx: Context, bookId: String, c: Category) =
+        prefs(ctx).edit().putString("k:$bookId", c.name).apply()
 
     fun hidden(ctx: Context): Set<String> = prefs(ctx).getStringSet("hidden", emptySet())!!.toSet()
     fun setHidden(ctx: Context, bookId: String, hide: Boolean) {
@@ -172,42 +192,99 @@ object Store {
         prefs(ctx).edit().putStringSet("hidden", set).apply()
     }
 
-    // ---------- Divers ----------
+    /** Rubriques repliées dans la bibliothèque (par nom). Les "Masqués" sont repliés par défaut. */
+    fun collapsed(ctx: Context): Set<String> =
+        prefs(ctx).getStringSet("collapsed", setOf("HIDDEN"))!!.toSet()
+    fun toggleCollapsed(ctx: Context, key: String) {
+        val set = collapsed(ctx).toMutableSet()
+        if (key in set) set -= key else set += key
+        prefs(ctx).edit().putStringSet("collapsed", set).apply()
+    }
+
+    /** Tri dans chaque rubrique : 0 = écoutés récemment d'abord, 1 = alphabétique. */
+    fun sortMode(ctx: Context): Int = prefs(ctx).getInt("sort", 0)
+    fun setSortMode(ctx: Context, m: Int) = prefs(ctx).edit().putInt("sort", m).apply()
+
+    // ---------- Minuteur ----------
 
     fun sleepMinutes(ctx: Context): Int = prefs(ctx).getInt("sleep", 0)
     fun setSleepMinutes(ctx: Context, m: Int) = prefs(ctx).edit().putInt("sleep", m).apply()
 
-    fun libraryTab(ctx: Context): Int = prefs(ctx).getInt("tab", -1)
-    fun setLibraryTab(ctx: Context, t: Int) = prefs(ctx).edit().putInt("tab", t).apply()
+    // ---------- Statistiques ----------
+
+    /** Temps écouté par jour : {"2026-11-29": 3600000, …} */
+    fun listenDays(ctx: Context): JSONObject =
+        runCatching { JSONObject(prefs(ctx).getString("days", "{}")!!) }.getOrDefault(JSONObject())
+
+    fun bookListenMs(ctx: Context, bookId: String): Long = prefs(ctx).getLong("s:$bookId", 0)
+
+    /** Ajoute du temps d'écoute (appelé par le service toutes les 30 s environ). */
+    @Synchronized
+    fun addListening(ctx: Context, bookId: String, ms: Long) {
+        if (ms <= 0) return
+        val days = listenDays(ctx)
+        val today = LocalDate.now().toString()
+        days.put(today, days.optLong(today) + ms)
+        prefs(ctx).edit()
+            .putString("days", days.toString())
+            .putLong("s:$bookId", bookListenMs(ctx, bookId) + ms)
+            .apply()
+    }
+
+    /** Livres terminés : [{"id": …, "t": date en ms}, …] */
+    fun doneEvents(ctx: Context): JSONArray =
+        runCatching { JSONArray(prefs(ctx).getString("done", "[]")!!) }.getOrDefault(JSONArray())
+
+    // ---------- Personnages ----------
+
+    fun characters(ctx: Context, bookId: String): List<Character> {
+        val arr = runCatching { JSONArray(prefs(ctx).getString("ch:$bookId", "[]")!!) }.getOrDefault(JSONArray())
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Character(it.optString("n"), it.optString("d")) }
+    }
+
+    fun setCharacters(ctx: Context, bookId: String, list: List<Character>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("n", it.name).put("d", it.description)) }
+        prefs(ctx).edit().putString("ch:$bookId", arr.toString()).apply()
+    }
+
+    // ---------- Réglages : Claude et NAS ----------
+
+    fun str(ctx: Context, key: String, def: String = ""): String = prefs(ctx).getString(key, def) ?: def
+    fun setStr(ctx: Context, key: String, value: String) = prefs(ctx).edit().putString(key, value.trim()).apply()
+
+    const val CLAUDE_KEY = "claude_key"
+    const val CLAUDE_MODEL = "claude_model"
+    const val NAS_URL = "nas_url"
+    const val NAS_USER = "nas_user"
+    const val NAS_PASS = "nas_pass"
+    const val NAS_ROOTS = "nas_roots"
+    const val DEFAULT_MODEL = "claude-sonnet-5-5"
 }
 
 /**
- * Minuteur de sommeil, partagé entre l'écran et le service de lecture
- * (ils tournent dans le même processus, donc un simple objet suffit).
- *
- * - armedMinutes : la durée choisie, mémorisée. Le décompte repart de cette durée
- *   à chaque fois que la lecture démarre (comme Smart AudioBook Player).
- * - endAt : fin du décompte en cours (0 = pas de décompte en ce moment).
- * C'est le service qui surveille tout ça chaque seconde.
+ * Minuteur de sommeil, partagé entre l'écran et le service de lecture (même processus).
+ * - armedMinutes : durée choisie, mémorisée ; le décompte repart à chaque lecture.
+ * - endAt : fin du décompte en cours (0 = pas de décompte).
+ * - stoppedAt : moment où le minuteur a mis en pause (secouer dans les 30 s = reprise).
  */
 object SleepTimer {
-    /** Les 60 dernières secondes : le son baisse progressivement. */
-    const val FADE_MS = 60_000L
+    const val FADE_MS = 60_000L          // le son baisse pendant la dernière minute
+    const val SHAKE_RESUME_MS = 30_000L  // fenêtre pour reprendre en secouant
 
     @Volatile var armedMinutes = 0
     @Volatile var endAt = 0L
-    /** true = s'arrêter à la fin du fichier en cours. */
     @Volatile var endOfTrack = false
+    @Volatile var stoppedAt = 0L
     private var initDone = false
 
-    /** Recharge la durée mémorisée (une seule fois au démarrage). */
     fun init(ctx: Context) {
         if (initDone) return
         initDone = true
         armedMinutes = Store.sleepMinutes(ctx)
     }
 
-    /** L'utilisateur choisit une durée : on la mémorise. */
     fun arm(ctx: Context, minutes: Int, playingNow: Boolean) {
         armedMinutes = minutes
         endOfTrack = false
@@ -229,7 +306,6 @@ object SleepTimer {
         endOfTrack = false
     }
 
-    /** (Re)lance le décompte depuis le début de la durée choisie. */
     fun restart() {
         if (armedMinutes > 0) endAt = SystemClock.elapsedRealtime() + armedMinutes * 60_000L
     }
@@ -238,7 +314,7 @@ object SleepTimer {
         if (endAt > 0) (endAt - SystemClock.elapsedRealtime()).coerceAtLeast(0) else 0
 }
 
-/** Formate une durée en "m:ss" ou "h:mm:ss" (pour le curseur). */
+/** "m:ss" ou "h:mm:ss" (pour le curseur). */
 fun formatTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0) / 1000)
     val h = s / 3600
@@ -247,7 +323,7 @@ fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-/** Formate une longue durée façon "12 h 05" ou "35 min". */
+/** "12 h 05" ou "35 min". */
 fun formatHours(ms: Long): String {
     val totalMin = (ms.coerceAtLeast(0) + 30_000) / 60_000
     val h = totalMin / 60

@@ -39,6 +39,10 @@ object Covers {
         }
     }
 
+    /** Version directe (sans fil secondaire), utilisée par le widget. */
+    fun decodeSync(ctx: Context, uri: String, size: Int): Bitmap? =
+        cache.get("$uri@$size") ?: decode(ctx, uri, size)?.also { cache.put("$uri@$size", it) }
+
     private fun decode(ctx: Context, uri: String, size: Int): Bitmap? = try {
         val u = Uri.parse(uri)
         // 1) On lit seulement les dimensions de l'image

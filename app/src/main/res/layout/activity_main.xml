@@ -64,12 +64,6 @@
                 android:textStyle="bold" />
 
             <ImageButton
-                android:id="@+id/btnLock"
-                style="@style/TopIcon"
-                android:contentDescription="Verrouiller l'écran"
-                android:src="@drawable/ic_lock" />
-
-            <ImageButton
                 android:id="@+id/btnMore"
                 style="@style/TopIcon"
                 android:contentDescription="Plus d'options"
@@ -101,23 +95,30 @@
             android:progressBackgroundTint="@color/track"
             android:progressTint="@color/accent" />
 
-        <TextView
-            android:id="@+id/txtFiles"
+        <!-- Temps restant dans le livre : en gros, c'est l'info principale -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="10dp"
             android:gravity="center"
-            android:textColor="@color/muted"
-            android:textSize="15sp" />
+            android:orientation="vertical">
 
-        <!-- Temps restant dans le livre entier -->
-        <TextView
-            android:id="@+id/txtBookLeft"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:textColor="@color/accent"
-            android:textSize="15sp" />
+            <TextView
+                android:id="@+id/txtBookLeft"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/accent"
+                android:textSize="34sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtBookLeftCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/muted"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <!-- Jaquette : un appui = lecture / pause -->
         <FrameLayout
@@ -302,28 +303,4 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-
-    <!-- Voile de verrouillage : bloque tous les appuis (poche, enfants…) sauf le cadenas -->
-    <FrameLayout
-        android:id="@+id/lockOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#55000000"
-        android:clickable="true"
-        android:focusable="true"
-        android:visibility="gone">
-
-        <ImageButton
-            android:id="@+id/btnUnlock"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="16dp"
-            android:background="@drawable/play_bg"
-            android:contentDescription="Déverrouiller"
-            android:padding="16dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_lock"
-            app:tint="@color/onAccent" />
-    </FrameLayout>
 </FrameLayout>

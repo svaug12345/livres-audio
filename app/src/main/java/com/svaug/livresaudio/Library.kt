@@ -116,7 +116,8 @@ object Library {
             try {
                 load(app)
                 val current = Store.currentBookId(app)
-                val todo = books.filter { b -> b.tracks.any { it.duration <= 0 } }
+                // NAS : seulement le livre en cours (lecture à distance plus lente, NAS parfois injoignable)
+                val todo = books.filter { b -> b.tracks.any { it.duration <= 0 } && (!b.isNas || b.id == current) }
                     .sortedBy { if (it.id == current) 0 else 1 }
                 for (b in todo) {
                     val durations = b.tracks.map { t -> if (t.duration > 0) t.duration else readDuration(app, t.uri) }
@@ -135,7 +136,8 @@ object Library {
     private fun readDuration(ctx: Context, uri: String): Long {
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(ctx, Uri.parse(uri))
+            if (uri.startsWith("http")) r.setDataSource(uri, Nas.headers(ctx))
+            else r.setDataSource(ctx, Uri.parse(uri))
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
         } catch (e: Exception) {
             0
@@ -223,8 +225,44 @@ object Library {
         return Book(id, title, cover, sorted, Store.customCover(ctx, id))
     }
 
-    /** Analyse complète du dossier racine : chaque sous-dossier contenant de l'audio = un livre. */
-    fun scan(ctx: Context, tree: Uri): List<Book> {
+    /** Résultat d'une analyse : nombre de livres et éventuel problème avec le NAS. */
+    data class ScanResult(val count: Int, val nasError: String?)
+
+    /**
+     * Analyse complète : dossier du téléphone + dossiers du NAS.
+     * Si le NAS ne répond pas (hors de la maison…), on garde ses livres déjà connus.
+     */
+    fun scan(ctx: Context): ScanResult {
+        load(ctx)
+        val phone = Store.rootUri(ctx)?.let { scanPhone(ctx, it) } ?: emptyList()
+        var nasError: String? = null
+        val nas = Nas.config(ctx)?.let { cfg ->
+            try {
+                Nas.scan(ctx, cfg)
+            } catch (e: Exception) {
+                nasError = e.message ?: "NAS injoignable"
+                books.filter { it.isNas }          // on garde la liste précédente
+            }
+        } ?: emptyList()
+
+        // On garde les durées déjà connues (fichiers identiques = même adresse)
+        val known = books.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
+        val merged = (phone + nas).map { b ->
+            b.copy(
+                tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t },
+                customCover = Store.customCover(ctx, b.id),
+            )
+        }
+        synchronized(this) {
+            books = merged.sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
+            loaded = true
+        }
+        save(ctx)
+        return ScanResult(books.size, nasError)
+    }
+
+    /** Analyse du dossier du téléphone : chaque sous-dossier contenant de l'audio = un livre. */
+    private fun scanPhone(ctx: Context, tree: Uri): List<Book> {
         val cr = ctx.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val result = mutableListOf<Book>()
@@ -253,16 +291,7 @@ object Library {
             result += makeBook(ctx, tree.toString(), rootName, looseTracks, looseImages)
         }
 
-        // On garde les durées déjà connues (fichiers identiques = même adresse)
-        load(ctx)
-        val known = books.flatMap { it.tracks }.filter { it.duration > 0 }.associate { it.uri to it.duration }
-        val merged = result.map { b ->
-            b.copy(tracks = b.tracks.map { t -> known[t.uri]?.let { t.copy(duration = it) } ?: t })
-        }
-        books = merged.sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
-        loaded = true
-        save(ctx)
-        return books
+        return result
     }
 }
 

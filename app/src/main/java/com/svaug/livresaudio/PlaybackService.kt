@@ -10,13 +10,20 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -24,43 +31,56 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlin.math.sqrt
 
 /**
- * Le service qui joue vraiment l'audio. Il continue quand l'appli est fermée
- * ou l'écran éteint, et Media3 s'occupe tout seul de :
- * - la notification avec les boutons lecture/pause/suivant,
- * - l'écran verrouillé,
- * - les boutons du casque / des écouteurs Bluetooth.
- *
- * L'écran (MainActivity) ne fait que le piloter via un "MediaController".
+ * Le service qui joue vraiment l'audio (même appli fermée ou écran éteint).
+ * Media3 gère la notification, l'écran verrouillé et les boutons du casque.
+ * Ce service gère en plus : sauvegarde de la position, reprise 10 s avant,
+ * minuteur de sommeil (fondu, secousse), statistiques d'écoute et widget.
  */
+@OptIn(UnstableApi::class)   // certaines briques de Media3 (sources http) sont marquées "instables"
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
     private var lastSave = 0L
-    /** Moment de la dernière pause (pour reculer un peu à la reprise). */
-    private var pausedAt = 0L
+    private var pausedAt = 0L            // moment de la dernière pause (pour reculer de 10 s à la reprise)
+    private var lastTick = 0L
+    private var pendingListenMs = 0L     // temps d'écoute pas encore enregistré dans les stats
+    private var lastStatsFlush = 0L
+    private var lastWidget = 0L
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
         SleepTimer.init(this)
+
+        // Les fichiers du NAS se lisent en http avec le mot de passe : on fabrique la "source"
+        // à chaque lecture pour toujours utiliser les réglages à jour.
+        val httpFactory = DataSource.Factory {
+            DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(Nas.headers(this))
+                .createDataSource()
+        }
+        // DefaultDataSource choisit tout seul : content:// (téléphone), file://, http:// (NAS)
+        val dataFactory = DefaultDataSource.Factory(this, httpFactory)
+
         player = ExoPlayer.Builder(this)
-            // "SPEECH" : profil voix ; true = gère le focus audio (se met en pause pendant un appel, un GPS…)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
                     .build(),
-                true,
+                true,                                   // pause pendant un appel, un GPS…
             )
-            .setHandleAudioBecomingNoisy(true)   // pause si on débranche le casque / perd le Bluetooth
-            .setWakeMode(C.WAKE_MODE_LOCAL)      // le téléphone ne s'endort pas en pleine lecture
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
+            .setHandleAudioBecomingNoisy(true)          // pause si le casque se déconnecte
+            .setWakeMode(C.WAKE_MODE_NETWORK)           // garde le téléphone ET le wifi éveillés (NAS)
+            .setSeekBackIncrementMs(30_000)             // boutons ±30 s du widget et du casque
+            .setSeekForwardIncrementMs(30_000)
             .build()
         player.addListener(listener)
 
-        // Appui sur la notification = ouvre le lecteur
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -70,15 +90,12 @@ class PlaybackService : MediaSessionService() {
             .setCallback(callback)
             .build()
 
+        lastTick = SystemClock.elapsedRealtime()
         handler.post(tick)
     }
 
-    /**
-     * Quand l'écran envoie des fichiers à jouer, l'adresse du fichier est transmise
-     * dans "requestMetadata.mediaUri" (Media3 ne transmet pas l'uri directement
-     * entre l'écran et le service) : on la remet en place ici.
-     */
     private val callback = object : MediaSession.Callback {
+        /** L'écran envoie des fichiers : on remet l'adresse (transmise dans requestMetadata). */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -90,28 +107,64 @@ class PlaybackService : MediaSessionService() {
             }.toMutableList()
             return Futures.immediateFuture(resolved)
         }
+
+        /**
+         * "Lecture" demandée alors que rien n'est chargé (widget, bouton du casque,
+         * reprise Bluetooth) : on recharge le dernier livre écouté, 10 s avant l'arrêt.
+         */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val book = Library.find(this@PlaybackService, Store.currentBookId(this@PlaybackService))
+                ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Aucun livre"))
+            var p = Store.progress(this@PlaybackService, book.id)
+            if (p.finished) p = Progress(speed = p.speed)
+            player.setPlaybackSpeed(p.speed)
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    Playback.mediaItems(book),
+                    p.index.coerceIn(0, book.tracks.size - 1),
+                    (p.position - Playback.RESUME_REWIND_MS).coerceAtLeast(0),
+                )
+            )
+        }
     }
 
-    /** Réagit aux changements du lecteur pour sauvegarder la progression. */
     private val listener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) {
-                // Reprise après plus d'1 minute de pause : on recule de 5 s pour retrouver le fil
-                if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 60_000) {
-                    player.seekTo((player.currentPosition - 5_000).coerceAtLeast(0))
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.endOfTrack = false
+            // "playWhenReady" = intention de jouer (ne bascule pas entre deux fichiers, contrairement à isPlaying)
+            if (playWhenReady) {
+                // Reprise après une pause : on recule de 10 s pour retrouver le fil
+                if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 2_000) {
+                    player.seekTo((player.currentPosition - Playback.RESUME_REWIND_MS).coerceAtLeast(0))
                 }
                 pausedAt = 0
+                SleepTimer.stoppedAt = 0
+                SleepTimer.restart()                  // le minuteur repart de sa durée complète
             } else {
                 pausedAt = SystemClock.elapsedRealtime()
+                SleepTimer.endAt = 0
+                player.volume = 1f
                 save()
+                flushStats()
             }
+            updateShakeListener()
+            updateWidget()
         }
 
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Nouveau livre chargé : l'écran a déjà appliqué le recul de 10 s
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) pausedAt = 0
+            save()
+            updateWidget()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updateWidget()
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED) save()
-            // Fichier prêt : on connaît sa durée exacte, on la note pour le temps restant
             if (state == Player.STATE_READY) {
                 val id = currentBookId() ?: return
                 Library.learnDuration(this@PlaybackService, id, player.currentMediaItemIndex, player.duration)
@@ -119,66 +172,109 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = save()
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            // Le minuteur "fin du fichier" a fait son travail : on le désactive
-            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                SleepTimer.endOfTrack = false
-            }
-            // On utilise "playWhenReady" (l'intention de jouer) et pas "isPlaying",
-            // qui passe brièvement à false entre deux fichiers.
-            if (playWhenReady) {
-                SleepTimer.restart()          // le minuteur repart de sa durée complète à chaque lecture
-            } else {
-                SleepTimer.endAt = 0          // en pause : plus de décompte
-                player.volume = 1f
-            }
-            updateShakeListener()
-        }
     }
 
-    /** Boucle appelée chaque seconde : minuteur de sommeil + sauvegarde régulière. */
+    /** Boucle chaque seconde : stats, minuteur, sauvegarde, widget. */
     private val tick = object : Runnable {
         override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            if (player.isPlaying) pendingListenMs += (now - lastTick).coerceAtMost(5_000)
+            lastTick = now
+            if (now - lastStatsFlush > 30_000) flushStats()
             checkSleepTimer()
-            if (player.isPlaying && SystemClock.elapsedRealtime() - lastSave > 3_000) save()
+            if (player.isPlaying && now - lastSave > 3_000) save()
+            if (player.isPlaying && now - lastWidget > 30_000) updateWidget()
             handler.postDelayed(this, 1_000)
         }
     }
 
+    private fun currentBookId(): String? = Playback.bookIdOf(player.currentMediaItem)
+
+    private fun save() {
+        val id = currentBookId() ?: return
+        Store.saveProgress(
+            this, id,
+            Progress(
+                index = player.currentMediaItemIndex,
+                position = player.currentPosition,
+                duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
+                speed = player.playbackParameters.speed,
+                finished = player.playbackState == Player.STATE_ENDED,
+            ),
+        )
+        lastSave = SystemClock.elapsedRealtime()
+    }
+
+    /** Enregistre le temps écouté depuis la dernière fois (statistiques). */
+    private fun flushStats() {
+        lastStatsFlush = SystemClock.elapsedRealtime()
+        val id = currentBookId() ?: return
+        Store.addListening(this, id, pendingListenMs)
+        pendingListenMs = 0
+    }
+
+    private fun updateWidget() {
+        lastWidget = SystemClock.elapsedRealtime()
+        val book = Library.find(this, currentBookId())
+        val remaining = book?.let {
+            val p = Progress(player.currentMediaItemIndex, player.currentPosition,
+                player.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0L)
+            val left = it.remainingMs(p)
+            if (left < 0) -1L else (left / player.playbackParameters.speed).toLong()
+        }
+        Widget.update(this, player.playWhenReady, remaining)
+    }
+
+    // ------------------------------------------------------------------
+    // Minuteur de sommeil
+    // ------------------------------------------------------------------
+
     private fun checkSleepTimer() {
         player.pauseAtEndOfMediaItems = SleepTimer.endOfTrack
-        // Minuteur choisi pendant que ça jouait déjà : on lance le décompte
         if (SleepTimer.endAt == 0L && SleepTimer.armedMinutes > 0 && player.playWhenReady) SleepTimer.restart()
         if (SleepTimer.endAt > 0) {
             val left = SleepTimer.remainingMs()
             when {
-                left <= 0 -> {                                   // temps écoulé : pause
+                left <= 0 -> {
+                    // Temps écoulé : pause, et on reste attentif 30 s à une secousse pour reprendre
                     SleepTimer.endAt = 0
+                    SleepTimer.stoppedAt = SystemClock.elapsedRealtime()
+                    keepAwakeForShake()
                     player.pause()
                     player.volume = 1f
                 }
-                // Dernière minute : le son baisse doucement (jusqu'à 5 %)
                 left < SleepTimer.FADE_MS -> player.volume = (left.toFloat() / SleepTimer.FADE_MS).coerceAtLeast(0.05f)
                 player.volume < 1f -> player.volume = 1f
             }
         } else if (player.volume < 1f) {
-            player.volume = 1f                                   // minuteur annulé pendant le fondu
+            player.volume = 1f
+        }
+        if (SleepTimer.stoppedAt > 0 && SystemClock.elapsedRealtime() - SleepTimer.stoppedAt > SleepTimer.SHAKE_RESUME_MS) {
+            SleepTimer.stoppedAt = 0
         }
         updateShakeListener()
     }
 
+    /** Écran éteint, le téléphone s'endort et n'envoie plus les mouvements : on le garde éveillé 30 s. */
+    private fun keepAwakeForShake() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LivresAudio:secousse").apply {
+            setReferenceCounted(false)
+            acquire(SleepTimer.SHAKE_RESUME_MS + 1_000)      // se relâche tout seul après 31 s
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Secouer le téléphone = relancer le minuteur
+    // Secousse : relance le minuteur, ou reprend la lecture juste après l'arrêt
     // ------------------------------------------------------------------
 
     private val sensors by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
     private var shakeOn = false
     private var lastShake = 0L
 
-    /** L'accéléromètre n'est écouté que pendant un décompte (économie de batterie). */
+    /** L'accéléromètre n'est écouté que quand c'est utile (économie de batterie). */
     private fun updateShakeListener() {
-        val want = SleepTimer.endAt > 0
+        val want = SleepTimer.endAt > 0 || SleepTimer.stoppedAt > 0
         if (want == shakeOn) return
         val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         if (want) sensors.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
@@ -188,11 +284,11 @@ class PlaybackService : MediaSessionService() {
 
     private val shakeListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
-            // Force ressentie en "g" (1 = téléphone immobile, seulement la pesanteur)
+            // Force en "g" : 1 = téléphone immobile (seulement la pesanteur)
             val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) /
                 SensorManager.GRAVITY_EARTH
             val now = SystemClock.elapsedRealtime()
-            if (g > 1.35f && now - lastShake > 1_500) {           // mouvement net, max 1 fois / 1,5 s
+            if (g > 1.35f && now - lastShake > 1_500) {
                 lastShake = now
                 handler.post { onShake() }
             }
@@ -201,11 +297,20 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun onShake() {
-        if (SleepTimer.endAt == 0L) return
-        val wasFading = SleepTimer.remainingMs() < SleepTimer.FADE_MS
-        SleepTimer.restart()                                     // le décompte repart du début
-        player.volume = 1f                                       // le son revient à la normale
-        if (wasFading) beep()                                    // petit bip : "minuteur relancé"
+        when {
+            SleepTimer.endAt > 0 -> {
+                val wasFading = SleepTimer.remainingMs() < SleepTimer.FADE_MS
+                SleepTimer.restart()
+                player.volume = 1f
+                if (wasFading) beep()                    // "minuteur relancé"
+            }
+            SleepTimer.stoppedAt > 0 -> {
+                // Le minuteur vient d'arrêter la lecture : on reprend (10 s avant, minuteur relancé)
+                SleepTimer.stoppedAt = 0
+                beep()
+                player.play()
+            }
+        }
     }
 
     private fun beep() {
@@ -216,29 +321,10 @@ class PlaybackService : MediaSessionService() {
         } catch (_: Exception) {}
     }
 
-    /** L'identifiant du livre est caché dans le mediaId : "idDuLivre::numéroDuFichier". */
-    private fun currentBookId(): String? =
-        player.currentMediaItem?.mediaId?.substringBeforeLast("::")?.takeIf { it.isNotEmpty() }
-
-    private fun save() {
-        val id = currentBookId() ?: return
-        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-        Store.saveProgress(
-            this, id,
-            Progress(
-                index = player.currentMediaItemIndex,
-                position = player.currentPosition,
-                duration = duration,
-                speed = player.playbackParameters.speed,
-                finished = player.playbackState == Player.STATE_ENDED,
-            ),
-        )
-        lastSave = SystemClock.elapsedRealtime()
-    }
+    // ------------------------------------------------------------------
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    /** Appli balayée des applis récentes : on s'arrête seulement si rien ne joue. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || p.playbackState == Player.STATE_ENDED) {
@@ -249,7 +335,10 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         if (shakeOn) sensors.unregisterListener(shakeListener)
+        wakeLock?.let { if (it.isHeld) it.release() }
         save()
+        flushStats()
+        Widget.update(this, false, null)
         session?.run {
             player.release()
             release()

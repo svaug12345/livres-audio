@@ -1,0 +1,117 @@
+package com.svaug.livresaudio
+
+import android.os.Bundle
+import android.text.InputType
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+
+/**
+ * Personnages du livre en cours : liste modifiable à la main,
+ * ou générée par Claude jusqu'à l'endroit où tu en es (sans dévoiler la suite).
+ */
+class CharactersActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_BOOK_ID = "book_id"
+        const val EXTRA_TRACK = "track"       // numéro du fichier en cours (pour éviter les spoilers)
+    }
+
+    private lateinit var book: Book
+    private lateinit var content: LinearLayout
+    private var list = mutableListOf<Character>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        book = Library.find(this, intent.getStringExtra(EXTRA_BOOK_ID)) ?: run { finish(); return }
+        content = Ui.screen(this, "Personnages")
+        list = Store.characters(this, book.id).toMutableList()
+        render()
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        content.addView(Ui.text(this, book.displayTitle, 15, R.color.muted))
+
+        // Deux boutons : ajouter à la main / demander à Claude
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply {
+            text = "＋ Ajouter"
+            setOnClickListener { edit(-1) }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Button(this).apply {
+            text = "✨ Claude"
+            setOnClickListener { generate() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(row)
+
+        if (list.isEmpty()) {
+            content.addView(Ui.text(this,
+                "Aucun personnage pour l'instant.\n\n« ✨ Claude » propose les personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite.",
+                15, R.color.muted).apply { setPadding(0, Ui.dp(this@CharactersActivity, 24), 0, 0) })
+        }
+        list.forEachIndexed { i, c ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, Ui.dp(this@CharactersActivity, 14), 0, Ui.dp(this@CharactersActivity, 4))
+                setOnClickListener { edit(i) }               // appui = modifier / supprimer
+            }
+            item.addView(Ui.text(this, c.name, 17, R.color.accent, bold = true))
+            if (c.description.isNotBlank()) item.addView(Ui.text(this, c.description, 15, R.color.text))
+            content.addView(item)
+        }
+    }
+
+    /** Ajout (index = -1) ou modification d'un personnage. */
+    private fun edit(index: Int) {
+        val old = list.getOrNull(index)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@CharactersActivity, 20), 0, Ui.dp(this@CharactersActivity, 20), 0)
+        }
+        val name = EditText(this).apply { hint = "Nom"; setText(old?.name ?: "") }
+        val desc = EditText(this).apply {
+            hint = "Qui est-ce ?"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setText(old?.description ?: "")
+        }
+        box.addView(name)
+        box.addView(desc)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(if (old == null) "Nouveau personnage" else "Modifier")
+            .setView(box)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val c = Character(name.text.toString().trim(), desc.text.toString().trim())
+                if (c.name.isEmpty()) return@setPositiveButton
+                if (index >= 0) list[index] = c else list += c
+                saveAndRender()
+            }
+            .setNegativeButton("Annuler", null)
+        if (old != null) dlg.setNeutralButton("Supprimer") { _, _ -> list.removeAt(index); saveAndRender() }
+        dlg.show()
+    }
+
+    private fun saveAndRender() {
+        Store.setCharacters(this, book.id, list)
+        render()
+    }
+
+    /** Demande à Claude ; les personnages déjà présents (même nom) ne sont pas dupliqués. */
+    private fun generate() {
+        val track = intent.getIntExtra(EXTRA_TRACK, 0)
+        val wait = AlertDialog.Builder(this).setMessage("Claude cherche les personnages…").setCancelable(false).show()
+        Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track) }) { r ->
+            wait.dismiss()
+            r.onSuccess { found ->
+                val known = list.map { it.name.lowercase() }.toSet()
+                list.addAll(found.filter { it.name.lowercase() !in known })
+                saveAndRender()
+            }
+            r.onFailure {
+                AlertDialog.Builder(this).setTitle("Impossible").setMessage(it.message).setPositiveButton("OK", null).show()
+            }
+        }
+    }
+}

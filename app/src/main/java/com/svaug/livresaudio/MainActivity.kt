@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,7 +13,6 @@ import android.os.Looper
 import android.view.View
 import android.widget.PopupMenu
 import android.widget.SeekBar
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -22,14 +20,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.svaug.livresaudio.databinding.ActivityMainBinding
 import java.util.Locale
+import kotlin.math.abs
 
 /** L'écran du lecteur (inspiré de Smart AudioBook Player). */
 class MainActivity : AppCompatActivity() {
@@ -44,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     private var userSeeking = false
     private var autoOpenedLibrary = false
     private val ui = Handler(Looper.getMainLooper())
+
+    /** Vitesses proposées (volontairement peu nombreuses). */
+    private val speeds = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
     /** Retour de la bibliothèque : le livre choisi. */
     private val pickBook = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -60,14 +60,11 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         padForSystemBars(b.content)
-        padForSystemBars(b.lockOverlay)
 
-        // Flou de la jaquette en fond (disponible à partir d'Android 12)
+        // Flou de la jaquette en fond (Android 12+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.bgCover.setRenderEffect(RenderEffect.createBlurEffect(80f, 80f, Shader.TileMode.CLAMP))
         }
-
-        // Android 13+ : demander l'autorisation d'afficher la notification de lecture
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -94,42 +91,35 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         ui.removeCallbacks(tickUi)
         controller?.removeListener(playerListener)
-        controllerFuture?.let { MediaController.releaseFuture(it) }   // le service, lui, continue de jouer
+        controllerFuture?.let { MediaController.releaseFuture(it) }   // le service, lui, continue
         controller = null
         super.onStop()
     }
 
     private fun onConnected() {
         val c = controller ?: return
-        // 1) Un livre vient d'être choisi dans la bibliothèque
         pendingBookId?.let { id ->
             pendingBookId = null
             openBook(id, play = true, restart = pendingRestart)
         }
         if (c.mediaItemCount > 0) {
-            // 2) Le service joue déjà quelque chose : on l'affiche
-            book = Library.find(this, bookIdOf(c))
+            book = Library.find(this, Playback.bookIdOf(c.currentMediaItem))
         } else {
-            // 3) Rien en cours : on recharge le dernier livre écouté (sans lancer la lecture)
             val last = Library.find(this, Store.currentBookId(this))
             if (last != null) openBook(last.id, play = false)
             else if (!autoOpenedLibrary) { autoOpenedLibrary = true; openLibrary() }
         }
         refreshAll()
         ui.post(tickUi)
-        // Calcule en arrière-plan les durées manquantes (pour le temps restant du livre)
+        // Durées manquantes calculées en arrière-plan (pour le temps restant)
         Library.computeDurationsAsync(this) {
             runOnUiThread { book = Library.find(this, book?.id); updatePosition() }
         }
     }
 
-    /** Ré-affiche tout quand l'état du lecteur change (piste, lecture/pause, vitesse…). */
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refreshAll()
     }
-
-    private fun bookIdOf(c: Player): String? =
-        c.currentMediaItem?.mediaId?.substringBeforeLast("::")?.takeIf { it.isNotEmpty() }
 
     // ------------------------------------------------------------------
     // Ouvrir un livre
@@ -139,35 +129,21 @@ class MainActivity : AppCompatActivity() {
         val c = controller ?: run { pendingBookId = id; pendingRestart = restart; return }
         val bk = Library.find(this, id) ?: return
 
-        // Même livre que celui en cours : on reprend simplement
-        if (bookIdOf(c) == bk.id && c.mediaItemCount > 0) {
+        if (Playback.bookIdOf(c.currentMediaItem) == bk.id && c.mediaItemCount > 0) {
             if (restart) c.seekTo(0, 0)
-            if (play) c.play()
+            if (play) c.play()            // le service recule de 10 s tout seul après une pause
             book = bk
             refreshAll()
             return
         }
 
-        saveCurrent()   // on mémorise où on en était dans l'ancien livre
+        saveCurrent()
         var p = Store.progress(this, bk.id)
-        if (p.finished || restart) p = Progress(speed = p.speed)   // livre fini : on recommence au début
-
-        val artwork = bk.cover?.let(Uri::parse)
-        val items = bk.tracks.mapIndexed { i, t ->
-            MediaItem.Builder()
-                .setMediaId("${bk.id}::$i")
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(t.uri)).build())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t.name)               // affiché dans la notification
-                        .setArtist(bk.displayTitle)
-                        .setAlbumTitle(bk.displayTitle)
-                        .setArtworkUri(artwork)         // jaquette dans la notification / écran verrouillé
-                        .build()
-                )
-                .build()
-        }
-        c.setMediaItems(items, p.index.coerceIn(0, items.size - 1), p.position)
+        if (p.finished || restart) p = Progress(speed = p.speed)
+        val items = Playback.mediaItems(bk)
+        // Reprise 10 s avant l'endroit où on s'était arrêté
+        val start = (p.position - Playback.RESUME_REWIND_MS).coerceAtLeast(0)
+        c.setMediaItems(items, p.index.coerceIn(0, items.size - 1), start)
         c.setPlaybackSpeed(p.speed)
         c.prepare()
         if (play) c.play()
@@ -179,7 +155,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveCurrent() {
         val c = controller ?: return
-        val id = bookIdOf(c) ?: return
+        val id = Playback.bookIdOf(c.currentMediaItem) ?: return
         Store.saveProgress(
             this, id,
             Progress(
@@ -214,8 +190,6 @@ class MainActivity : AppCompatActivity() {
         b.txtTrack.setOnClickListener { showTrackList() }
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
-        b.btnLock.setOnClickListener { setLocked(true) }
-        b.btnUnlock.setOnClickListener { setLocked(false) }
         b.btnMore.setOnClickListener { showMoreMenu(it) }
 
         b.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -236,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         if (c.isPlaying) {
             c.pause()
         } else {
-            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0, 0)   // livre terminé : on recommence
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0, 0)
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
@@ -254,14 +228,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Liste des fichiers du livre : un appui pour y aller. */
+    /** Appui sur le nom du fichier : liste des fichiers du livre. */
     private fun showTrackList() {
         val c = controller ?: return
         val bk = book ?: return
-        val names = bk.tracks.map { it.name }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(bk.displayTitle)
-            .setSingleChoiceItems(names, c.currentMediaItemIndex) { d, which ->
+            .setSingleChoiceItems(bk.tracks.map { it.name }.toTypedArray(), c.currentMediaItemIndex) { d, which ->
                 c.seekTo(which, 0)
                 c.play()
                 d.dismiss()
@@ -272,21 +245,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSpeedDialog() {
         val c = controller ?: return
-        val speeds = floatArrayOf(0.75f, 0.9f, 1.0f, 1.1f, 1.2f, 1.25f, 1.3f, 1.4f, 1.5f, 1.75f, 2.0f, 2.5f)
-        val labels = speeds.map { speedLabel(it) }.toTypedArray()
-        val current = speeds.indexOfFirst { kotlin.math.abs(it - c.playbackParameters.speed) < 0.01f }
+        val current = speeds.indexOfFirst { abs(it - c.playbackParameters.speed) < 0.01f }
         AlertDialog.Builder(this)
             .setTitle("Vitesse de lecture")
-            .setSingleChoiceItems(labels, current) { d, which ->
-                c.setPlaybackSpeed(speeds[which])     // sauvegardée par livre par le service
+            .setSingleChoiceItems(speeds.map { speedLabel(it) }.toTypedArray(), current) { d, which ->
+                c.setPlaybackSpeed(speeds[which])     // mémorisée par livre par le service
                 d.dismiss()
             }
             .show()
     }
 
     /**
-     * Minuteur : la durée choisie est mémorisée et relancée à chaque lecture.
-     * Secouer le téléphone relance le décompte (bip si on était dans la dernière minute).
+     * Minuteur : durée mémorisée et relancée à chaque lecture.
+     * Secouer = relancer ; juste après l'arrêt, secouer = reprendre la lecture.
      */
     private fun showTimerDialog() {
         val minutes = intArrayOf(5, 10, 15, 20, 30, 45, 60, 90)
@@ -300,7 +271,7 @@ class MainActivity : AppCompatActivity() {
         }
         val playing = controller?.playWhenReady == true
         AlertDialog.Builder(this)
-            .setTitle("Minuteur (relancé à chaque lecture, secouer = relancer)")
+            .setTitle("Minuteur de sommeil")
             .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
                 when (which) {
                     0 -> SleepTimer.disarm(this)
@@ -315,30 +286,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMoreMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Recommencer le livre")
-        menu.menu.add(0, 2, 1, "Liste des fichiers")
-        menu.menu.add(0, 3, 2, "Bibliothèque")
+        menu.menu.add(0, 1, 0, "Personnages")
+        menu.menu.add(0, 2, 1, "Statistiques")
+        menu.menu.add(0, 3, 2, "Réglages (Claude, NAS)")
         menu.menu.add(0, 4, 3, "À propos")
         menu.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> controller?.let { c -> c.seekTo(0, 0); c.play() }
-                2 -> showTrackList()
-                3 -> openLibrary()
+                1 -> book?.let { bk ->
+                    startActivity(Intent(this, CharactersActivity::class.java)
+                        .putExtra(CharactersActivity.EXTRA_BOOK_ID, bk.id)
+                        .putExtra(CharactersActivity.EXTRA_TRACK, controller?.currentMediaItemIndex ?: 0))
+                }
+                2 -> startActivity(Intent(this, StatsActivity::class.java))
+                3 -> startActivity(Intent(this, SettingsActivity::class.java))
                 4 -> AlertDialog.Builder(this)
                     .setTitle(getString(R.string.app_name))
-                    .setMessage("Version ${BuildConfig.VERSION_NAME}\n\nUn sous-dossier = un livre ou une série.\nLa position est mémorisée pour chaque livre.")
+                    .setMessage(
+                        "Version ${BuildConfig.VERSION_NAME}\n\n" +
+                            "• Un dossier = un livre, une série ou un film.\n" +
+                            "• La lecture reprend 10 s avant l'arrêt.\n" +
+                            "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
+                    )
                     .setPositiveButton("OK", null)
                     .show()
             }
             true
         }
         menu.show()
-    }
-
-    /** Verrouillage : un voile bloque tous les appuis, sauf le cadenas pour déverrouiller. */
-    private fun setLocked(locked: Boolean) {
-        b.lockOverlay.visibility = if (locked) View.VISIBLE else View.GONE
-        if (locked) Toast.makeText(this, "Écran verrouillé : touche le cadenas pour déverrouiller", Toast.LENGTH_SHORT).show()
     }
 
     // ------------------------------------------------------------------
@@ -362,7 +336,6 @@ class MainActivity : AppCompatActivity() {
         updatePosition()
     }
 
-    /** Rafraîchit position, barres et minuteur toutes les 0,5 s. */
     private val tickUi = object : Runnable {
         override fun run() {
             updatePosition()
@@ -383,22 +356,23 @@ class MainActivity : AppCompatActivity() {
         }
         if (bk != null && c.mediaItemCount > 0) {
             val p = Progress(c.currentMediaItemIndex, pos, dur, finished = c.playbackState == Player.STATE_ENDED)
-            val n = bk.tracks.size
             b.bookProgress.progress = (bk.fraction(p) * 1000).toInt()
-            val done = if (p.finished) n.toDouble() else p.filesDone()
-            b.txtFiles.text = String.format(Locale.FRANCE, "Lecture %.1f de %d fichiers", done, n)
-            // Temps restant dans le livre, ajusté à la vitesse de lecture
+            // Temps restant dans le livre, à la vitesse actuelle
             val left = bk.remainingMs(p)
             val speed = c.playbackParameters.speed
-            b.txtBookLeft.text = when {
-                left < 0 -> "Calcul de la durée du livre…"
-                kotlin.math.abs(speed - 1f) < 0.01f -> "Reste ${formatHours(left)} sur ${formatHours(bk.totalMs)}"
-                else -> "Reste ${formatHours((left / speed).toLong())} à ${speedLabel(speed)} (${formatHours(left)} à 1x)"
+            if (left < 0) {
+                b.txtBookLeft.text = "…"
+                b.txtBookLeftCaption.text = "calcul de la durée du livre"
+            } else {
+                b.txtBookLeft.text = formatHours((left / speed).toLong())
+                b.txtBookLeftCaption.text =
+                    if (abs(speed - 1f) < 0.01f) "restantes sur ${formatHours(bk.totalMs)}"
+                    else "restantes à ${speedLabel(speed)} · ${formatHours(left)} à 1x"
             }
         } else {
             b.bookProgress.progress = 0
-            b.txtFiles.text = ""
             b.txtBookLeft.text = ""
+            b.txtBookLeftCaption.text = ""
         }
     }
 
@@ -408,7 +382,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTimerLabel() {
-        // En cours : temps restant ; en attente de lecture : durée mémorisée
         b.txtTimer.text = when {
             SleepTimer.endAt > 0 -> formatTime(SleepTimer.remainingMs())
             SleepTimer.endOfTrack -> "fin fichier"
@@ -419,9 +392,9 @@ class MainActivity : AppCompatActivity() {
         b.btnTimer.setColorFilter(ContextCompat.getColor(this, if (active) R.color.accent else R.color.text))
     }
 
-    /** 1.0 → "1.0x", 1.25 → "1.25x" (2 décimales seulement si nécessaire). */
+    /** 1.0 → "1.0x", 1.25 → "1.25x". */
     private fun speedLabel(s: Float): String {
-        val oneDecimal = kotlin.math.abs(s * 10 - Math.round(s * 10)) < 0.01f
+        val oneDecimal = abs(s * 10 - Math.round(s * 10)) < 0.01f
         return String.format(Locale.US, if (oneDecimal) "%.1fx" else "%.2fx", s)
     }
 }
