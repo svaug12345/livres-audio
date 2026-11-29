@@ -63,7 +63,7 @@ class SettingsActivity : AppCompatActivity() {
         Ui.section(this, content, "Voix de l'IA (réponses lues à voix haute)")
         val group = android.widget.RadioGroup(this)
         val phone = android.widget.RadioButton(this).apply { text = "Voix du téléphone (gratuite, sans internet)"; id = 1 }
-        val chirp = android.widget.RadioButton(this).apply { text = "Google Chirp 3 HD (plus naturelle)"; id = 2 }
+        val chirp = android.widget.RadioButton(this).apply { text = "Voix Google : Chirp 3 HD / Gemini (plus naturelle)"; id = 2 }
         group.addView(phone)
         group.addView(chirp)
         group.check(if (Store.str(this, Store.VOICE_ENGINE) == "chirp") 2 else 1)
@@ -72,7 +72,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         content.addView(group)
 
-        field(Store.CHIRP_KEY, "Clé API Google Cloud (pour Chirp)", secret = true)
+        field(Store.CHIRP_KEY, "Clé API Google (Cloud ou AI Studio)", secret = true)
 
         // Liste des voix Chirp françaises (H = homme, F = femme)
         val names = Voice.CHIRP_VOICES
@@ -89,12 +89,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         content.addView(Ui.text(this, "Voix Chirp :", 14, R.color.muted))
         content.addView(spinner)
-        hint("Chirp : console.cloud.google.com → activer « Cloud Text-to-Speech API » → Identifiants → Créer une clé API. " +
-            "En cas de souci, l'appli utilise la voix du téléphone.")
+        hint("Deux sortes de clés marchent : clé Google Cloud (API « Cloud Text-to-Speech » activée) → voix Chirp 3 HD ; " +
+            "ou clé Google AI Studio (aistudio.google.com → Get API key) → voix Gemini, mêmes timbres. " +
+            "L'appli trouve toute seule laquelle utiliser. En cas de souci : voix du téléphone.")
         content.addView(Button(this).apply {
             text = "🔊 Tester la voix"
             setOnClickListener {
                 saveAll()
+                Store.setStr(this@SettingsActivity, Store.GOOGLE_TTS_MODE, "")   // nouvelle clé : on re-teste Chirp d'abord
                 Voice.speak(this@SettingsActivity, "Bonjour ! Voici la voix qui lira les réponses de l'IA.")
             }
         })

@@ -289,6 +289,7 @@ object Store {
     const val VOICE_ENGINE = "voice_engine"     // "android" (défaut) ou "chirp"
     const val CHIRP_KEY = "chirp_key"           // clé API Google Cloud (Text-to-Speech)
     const val CHIRP_VOICE = "chirp_voice"       // ex. "Charon"
+    const val GOOGLE_TTS_MODE = "google_tts_mode" // retenu automatiquement : "" (Chirp) ou "gemini"
 }
 
 /**
