@@ -1,5 +1,7 @@
 # Compile l'APK (installation directe) et l'AAB (pour Google Play) sur les serveurs GitHub
 # à chaque push, puis les publie dans "Releases".
+# Si le secret PLAY_SERVICE_ACCOUNT_JSON existe, l'AAB est AUSSI envoyé tout seul sur Google Play
+# (canal de test fermé par défaut), avec les notes de version de play-store/whatsnew/.
 name: Build APK
 
 on:
@@ -58,3 +60,21 @@ jobs:
             LivresAudio-*.apk
             LivresAudio-*.aab
           make_latest: true
+
+      # ---------- Envoi automatique sur Google Play (demandé par Sébastien) ----------
+      # Il faut un "compte de service" Google autorisé dans la Play Console : sa clé JSON est
+      # rangée dans les secrets du dépôt (Settings → Secrets and variables → Actions).
+      # Sans ce secret, cette étape est simplement sautée.
+      - name: Envoyer sur Google Play
+        if: env.PLAY_JSON != ''
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.svaug.livresaudio
+          releaseFiles: LivresAudio-*-GooglePlay.aab
+          # "alpha" = test fermé ; mettre "production" (variable PLAY_TRACK du dépôt) une fois l'accès obtenu
+          track: ${{ vars.PLAY_TRACK || 'alpha' }}
+          status: completed
+          whatsNewDirectory: play-store/whatsnew
