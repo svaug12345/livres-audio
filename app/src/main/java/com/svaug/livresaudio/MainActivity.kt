@@ -143,6 +143,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         saveCurrent()
+        // Le lecteur garde son état "en lecture" quand on remplace les fichiers :
+        // si l'ancien livre jouait, le nouveau démarrerait tout seul. On met donc en pause d'abord.
+        if (!play) c.pause()
         var p = Store.progress(this, bk.id)
         if (p.finished || restart) p = Progress(speed = p.speed)
         val items = Playback.mediaItems(this, bk)
