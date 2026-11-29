@@ -44,6 +44,15 @@ toucher() { # toucher <identifiant ou texte:…> : appuie sur un élément de l'
 adb root
 sleep 3
 adb wait-for-device
+# Téléphone en français : on change la langue puis on relance l'interface d'Android (stop / start).
+# (L'option -change-locale de l'émulateur faisait échouer le lancement sur GitHub.)
+adb shell "setprop persist.sys.locale fr-FR; stop; start"
+sleep 10
+until adb shell pm path android > /dev/null 2>&1 && \
+      adb shell dumpsys window 2>/dev/null | grep -q mCurrentFocus; do sleep 3; done
+sleep 15
+adb shell input keyevent 82              # déverrouille l'écran
+
 adb install -r -g "$APK"                 # -g : accorde d'office les autorisations (notifications)
 adb shell cmd uimode night yes           # thème sombre, comme l'appli
 

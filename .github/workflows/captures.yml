@@ -52,7 +52,7 @@ jobs:
           arch: x86_64
           profile: pixel_7           # écran 1080 × 2400, format accepté par Google Play
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -change-locale fr-FR
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
           script: bash play-store/demo/captures.sh app/build/outputs/apk/release/app-release.apk play-store/captures
 
       - name: Enregistrer les captures dans le dépôt
