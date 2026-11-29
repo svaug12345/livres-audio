@@ -198,6 +198,9 @@ class MainActivity : AppCompatActivity() {
         b.txtTrack.setOnClickListener { showTrackList() }
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
+        // Marque-page : appui = en poser un à l'endroit actuel, appui long = la liste
+        b.btnBookmark.setOnClickListener { addBookmark() }
+        b.btnBookmark.setOnLongClickListener { showBookmarks(); true }
         b.btnMore.setOnClickListener { showMoreMenu() }
         b.btnBoost.setOnClickListener {
             // Palier suivant ; le service l'applique dans la seconde
@@ -298,6 +301,92 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // ------------------------------------------------------------------
+    // Marque-pages
+    // ------------------------------------------------------------------
+
+    /** Pose un marque-page à la position actuelle (typiquement : en se couchant). */
+    private fun addBookmark() {
+        val c = controller ?: return
+        val bk = book ?: run { openLibrary(); return }
+        if (c.mediaItemCount == 0) return
+        val bm = Store.Bookmark(
+            index = c.currentMediaItemIndex,
+            position = c.currentPosition,
+            track = c.currentMediaItem?.mediaMetadata?.title?.toString() ?: "",
+            time = System.currentTimeMillis(),
+        )
+        Store.addBookmark(this, bk.id, bm)
+        android.widget.Toast.makeText(
+            this, "🔖 Marque-page posé à ${formatTime(bm.position)}\n(appui long pour la liste)",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        updateBookmarkIcon()
+    }
+
+    /**
+     * Liste des marque-pages du livre, du plus récent au plus ancien.
+     * Appui = y aller (sans lancer la lecture : on appuie sur ▶ quand on est prêt).
+     * Appui long = supprimer celui-ci.
+     */
+    private fun showBookmarks() {
+        val c = controller ?: return
+        val bk = book ?: return
+        val list = Store.bookmarks(this, bk.id)
+        val builder = AlertDialog.Builder(this).setTitle("🔖 Marque-pages")
+        if (list.isEmpty()) {
+            builder.setMessage("Aucun marque-page pour ce livre.\n\nTouche 🔖 en haut de l'écran pour en poser un, par exemple au moment de t'endormir.")
+        } else {
+            builder.setItems(list.map { bookmarkLabel(it) }.toTypedArray()) { _, which ->
+                val bm = list[which]
+                saveCurrent()
+                c.seekTo(bm.index.coerceIn(0, (c.mediaItemCount - 1).coerceAtLeast(0)), bm.position)
+                android.widget.Toast.makeText(this, "Retour au marque-page. Appuie sur ▶ pour écouter.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            builder.setNeutralButton("Tout effacer") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setMessage("Effacer les ${list.size} marque-pages de ce livre ?")
+                    .setPositiveButton("Effacer") { _, _ -> Store.clearBookmarks(this, bk.id); updateBookmarkIcon() }
+                    .setNegativeButton("Annuler", null)
+                    .show()
+            }
+        }
+        builder.setPositiveButton("Poser ici") { _, _ -> addBookmark() }
+        builder.setNegativeButton("Fermer", null)
+        val dlg = builder.show()
+        // Appui long sur une ligne = supprimer ce marque-page
+        dlg.listView?.setOnItemLongClickListener { _, _, pos, _ ->
+            Store.removeBookmark(this, bk.id, list[pos])
+            updateBookmarkIcon()
+            dlg.dismiss()
+            showBookmarks()   // on rouvre la liste à jour
+            true
+        }
+    }
+
+    /** "Hier 23:05" / "Aujourd'hui 08:12" / "27/11 22:40", puis le fichier et la position. */
+    private fun bookmarkLabel(bm: Store.Bookmark): String {
+        val cal = java.util.Calendar.getInstance()
+        val today = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        cal.timeInMillis = bm.time
+        val day = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        val hour = java.text.SimpleDateFormat("HH:mm", Locale.FRANCE).format(java.util.Date(bm.time))
+        val date = when (day) {
+            today -> "Aujourd'hui $hour"
+            yesterday -> "Hier $hour"
+            else -> java.text.SimpleDateFormat("d/MM HH:mm", Locale.FRANCE).format(java.util.Date(bm.time))
+        }
+        return "$date\n${bm.track} · ${formatTime(bm.position)}"
+    }
+
+    /** Icône 🔖 en teal quand le livre a au moins un marque-page. */
+    private fun updateBookmarkIcon() {
+        val has = book?.let { Store.bookmarks(this, it.id).isNotEmpty() } == true
+        b.btnBookmark.setColorFilter(ContextCompat.getColor(this, if (has) R.color.accent else R.color.text))
+    }
+
     /** Menu ⋮ : options rangées par groupes (ce livre / IA / appli), séparés par un trait. */
     private fun showMoreMenu() {
         val bk = book
@@ -305,7 +394,8 @@ class MainActivity : AppCompatActivity() {
         val refresh = { book = Library.find(this, bk?.id); refreshAll() }
         val groups = mutableListOf<Pair<String, List<Opt>>>()
         if (bk != null) {
-            groups += "Ce livre" to BookActions.presentation(this, bk, refresh)
+            groups += "Ce livre" to listOf(Opt("🔖  Marque-pages") { showBookmarks() }) +
+                BookActions.presentation(this, bk, refresh)
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
             groups += "IA" to listOf(
@@ -330,6 +420,7 @@ class MainActivity : AppCompatActivity() {
                         "Version ${BuildConfig.VERSION_NAME}\n\n" +
                             "• Un dossier = un livre, une série ou un film ; en stand-up, un fichier = un spectacle.\n" +
                             "• La lecture reprend 10 s avant l'arrêt.\n" +
+                            "• 🔖 : un appui pose un marque-page, un appui long affiche la liste.\n" +
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
                     )
                     .setPositiveButton("OK", null)
@@ -380,6 +471,7 @@ class MainActivity : AppCompatActivity() {
         b.coverPlayIcon.visibility = if (playing || bk == null) View.GONE else View.VISIBLE
         b.btnSpeed.text = speedLabel(c?.playbackParameters?.speed ?: 1f)
         b.txtTrack.text = c?.currentMediaItem?.mediaMetadata?.title ?: ""
+        updateBookmarkIcon()
         updatePosition()
     }
 

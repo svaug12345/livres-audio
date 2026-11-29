@@ -336,6 +336,42 @@ object Store {
         prefs(ctx).edit().putString(summaryKey(bookId, whole), o.toString()).apply()
     }
 
+    // ---------- Marque-pages ----------
+
+    /**
+     * Un marque-page : fichier (index + nom), position dans ce fichier, et date de pose.
+     * Usage prévu : on en pose un en se couchant, le lendemain on y revient
+     * et on avance jusqu'au passage dont on ne se souvient plus.
+     */
+    data class Bookmark(val index: Int, val position: Long, val track: String, val time: Long)
+
+    /** On garde au plus 30 marque-pages par livre (les plus anciens partent en premier). */
+    private const val MAX_BOOKMARKS = 30
+
+    /** Marque-pages d'un livre, du plus récent au plus ancien. Stockés en JSON sous "bm:<id>". */
+    fun bookmarks(ctx: Context, bookId: String): List<Bookmark> {
+        val arr = runCatching { JSONArray(prefs(ctx).getString("bm:$bookId", "[]")!!) }.getOrDefault(JSONArray())
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Bookmark(it.optInt("i"), it.optLong("p"), it.optString("tr"), it.optLong("t")) }
+            .sortedByDescending { it.time }
+    }
+
+    private fun saveBookmarks(ctx: Context, bookId: String, list: List<Bookmark>) {
+        val arr = JSONArray()
+        list.take(MAX_BOOKMARKS).forEach {
+            arr.put(JSONObject().put("i", it.index).put("p", it.position).put("tr", it.track).put("t", it.time))
+        }
+        prefs(ctx).edit().putString("bm:$bookId", arr.toString()).apply()
+    }
+
+    fun addBookmark(ctx: Context, bookId: String, b: Bookmark) =
+        saveBookmarks(ctx, bookId, listOf(b) + bookmarks(ctx, bookId))
+
+    fun removeBookmark(ctx: Context, bookId: String, b: Bookmark) =
+        saveBookmarks(ctx, bookId, bookmarks(ctx, bookId).filter { it != b })
+
+    fun clearBookmarks(ctx: Context, bookId: String) = prefs(ctx).edit().remove("bm:$bookId").apply()
+
     /** Date de la dernière mise à jour des personnages par l'IA (0 = jamais). */
     fun charactersAiTime(ctx: Context, bookId: String): Long = prefs(ctx).getLong("chT:$bookId", 0)
     fun charactersAiTrack(ctx: Context, bookId: String): String = prefs(ctx).getString("chF:$bookId", "") ?: ""

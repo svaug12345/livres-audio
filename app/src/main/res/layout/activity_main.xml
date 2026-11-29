@@ -51,6 +51,13 @@
                 android:textColor="@color/accent"
                 android:textSize="15sp" />
 
+            <!-- Marque-page : appui = en poser un ici, appui long = liste des marque-pages -->
+            <ImageButton
+                android:id="@+id/btnBookmark"
+                style="@style/TopIcon"
+                android:contentDescription="Marque-page"
+                android:src="@drawable/ic_bookmark" />
+
             <!-- Sur-volume : un appui = palier suivant (normal → +6 dB → +12 dB) -->
             <LinearLayout
                 android:id="@+id/btnBoost"
