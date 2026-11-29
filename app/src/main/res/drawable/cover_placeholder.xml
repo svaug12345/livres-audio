@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="@color/surface"/></shape></item>
+    <item android:drawable="@drawable/ic_headphones_gray" android:gravity="center"
+        android:width="64dp" android:height="64dp"/>
+</layer-list>

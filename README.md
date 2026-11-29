@@ -1,0 +1,32 @@
+# Livres audio
+
+Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
+
+## Principe
+- On choisit **un dossier racine** sur le téléphone (ex. `Audiobooks`).
+- **Chaque sous-dossier = un livre ou une série** (ex. `S - Hacks (2021) - mp3`). Les sous-sous-dossiers (`Saison 1`, `CD 2`…) sont inclus.
+- Jaquette : `cover.jpg` / `folder.jpg` / première image du dossier, sinon la pochette intégrée au premier MP3.
+- La position est **mémorisée pour chaque livre** (fichier + seconde + vitesse).
+
+## Fonctions
+- Lecture en arrière-plan, notification, écran verrouillé, boutons du casque Bluetooth
+- Pause automatique si le casque se déconnecte ; recule de 5 s à la reprise après plus d'1 min de pause
+- -1 min / -10 s / +10 s / +1 min, fichier précédent / suivant, liste des fichiers
+- Vitesse de 0,75x à 2,5x (par livre)
+- Minuteur de sommeil (5 à 90 min ou fin du fichier) avec fondu du son
+- Verrouillage de l'écran (pour la poche)
+- Appui long sur un livre : reprendre ou recommencer
+
+## Compilation
+GitHub Actions compile l'APK à chaque push sur `main` et le publie dans **Releases**.
+⚠️ Augmenter `versionCode` / `versionName` dans `app/build.gradle.kts` à chaque mise à jour.
+
+## Fichiers
+| Fichier | Rôle |
+|---|---|
+| `MainActivity.kt` | écran du lecteur |
+| `LibraryActivity.kt` | bibliothèque + choix du dossier |
+| `PlaybackService.kt` | service de lecture (Media3 / ExoPlayer) |
+| `Library.kt` | analyse des dossiers, tri naturel |
+| `Models.kt` | livre, progression, sauvegarde, minuteur |
+| `Covers.kt` | chargement des jaquettes |

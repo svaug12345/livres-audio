@@ -1,0 +1,185 @@
+package com.svaug.livresaudio
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+
+/**
+ * Le service qui joue vraiment l'audio. Il continue quand l'appli est fermée
+ * ou l'écran éteint, et Media3 s'occupe tout seul de :
+ * - la notification avec les boutons lecture/pause/suivant,
+ * - l'écran verrouillé,
+ * - les boutons du casque / des écouteurs Bluetooth.
+ *
+ * L'écran (MainActivity) ne fait que le piloter via un "MediaController".
+ */
+class PlaybackService : MediaSessionService() {
+
+    private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastSave = 0L
+    /** Moment de la dernière pause (pour reculer un peu à la reprise). */
+    private var pausedAt = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            // "SPEECH" : profil voix ; true = gère le focus audio (se met en pause pendant un appel, un GPS…)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)   // pause si on débranche le casque / perd le Bluetooth
+            .setWakeMode(C.WAKE_MODE_LOCAL)      // le téléphone ne s'endort pas en pleine lecture
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .build()
+        player.addListener(listener)
+
+        // Appui sur la notification = ouvre le lecteur
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(open)
+            .setCallback(callback)
+            .build()
+
+        handler.post(tick)
+    }
+
+    /**
+     * Quand l'écran envoie des fichiers à jouer, l'adresse du fichier est transmise
+     * dans "requestMetadata.mediaUri" (Media3 ne transmet pas l'uri directement
+     * entre l'écran et le service) : on la remet en place ici.
+     */
+    private val callback = object : MediaSession.Callback {
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val resolved = mediaItems.map { item ->
+                val uri = item.requestMetadata.mediaUri
+                if (uri != null) item.buildUpon().setUri(uri).build() else item
+            }.toMutableList()
+            return Futures.immediateFuture(resolved)
+        }
+    }
+
+    /** Réagit aux changements du lecteur pour sauvegarder la progression. */
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                // Reprise après plus d'1 minute de pause : on recule de 5 s pour retrouver le fil
+                if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 60_000) {
+                    player.seekTo((player.currentPosition - 5_000).coerceAtLeast(0))
+                }
+                pausedAt = 0
+            } else {
+                pausedAt = SystemClock.elapsedRealtime()
+                save()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED) save()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = save()
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Le minuteur "fin du fichier" a fait son travail : on le désactive
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                SleepTimer.endOfTrack = false
+            }
+        }
+    }
+
+    /** Boucle appelée chaque seconde : minuteur de sommeil + sauvegarde régulière. */
+    private val tick = object : Runnable {
+        override fun run() {
+            checkSleepTimer()
+            if (player.isPlaying && SystemClock.elapsedRealtime() - lastSave > 3_000) save()
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun checkSleepTimer() {
+        player.pauseAtEndOfMediaItems = SleepTimer.endOfTrack
+        if (SleepTimer.endAt > 0) {
+            val left = SleepTimer.remainingMs()
+            when {
+                left <= 0 -> {                                 // temps écoulé : pause
+                    player.pause()
+                    player.volume = 1f
+                    SleepTimer.cancel()
+                }
+                left < 10_000 -> player.volume = left / 10_000f // fondu sur les 10 dernières secondes
+                player.volume < 1f -> player.volume = 1f
+            }
+        } else if (player.volume < 1f) {
+            player.volume = 1f                                   // minuteur annulé pendant le fondu
+        }
+    }
+
+    /** L'identifiant du livre est caché dans le mediaId : "idDuLivre::numéroDuFichier". */
+    private fun currentBookId(): String? =
+        player.currentMediaItem?.mediaId?.substringBeforeLast("::")?.takeIf { it.isNotEmpty() }
+
+    private fun save() {
+        val id = currentBookId() ?: return
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+        Store.saveProgress(
+            this, id,
+            Progress(
+                index = player.currentMediaItemIndex,
+                position = player.currentPosition,
+                duration = duration,
+                speed = player.playbackParameters.speed,
+                finished = player.playbackState == Player.STATE_ENDED,
+            ),
+        )
+        lastSave = SystemClock.elapsedRealtime()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /** Appli balayée des applis récentes : on s'arrête seulement si rien ne joue. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val p = session?.player
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || p.playbackState == Player.STATE_ENDED) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        save()
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+}

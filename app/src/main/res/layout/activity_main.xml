@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Écran du lecteur, inspiré de Smart AudioBook Player -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <!-- Jaquette floutée en fond d'écran (flou appliqué dans le code, Android 12+) -->
+    <ImageView
+        android:id="@+id/bgCover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.3"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingBottom="8dp">
+
+        <!-- Barre du haut : bibliothèque, minuteur, vitesse, verrou, menu -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
+
+            <ImageButton
+                android:id="@+id/btnLibrary"
+                style="@style/TopIcon"
+                android:contentDescription="Bibliothèque"
+                android:src="@drawable/ic_menu" />
+
+            <ImageButton
+                android:id="@+id/btnTimer"
+                style="@style/TopIcon"
+                android:contentDescription="Minuteur de sommeil"
+                android:src="@drawable/ic_sleep" />
+
+            <!-- Temps restant du minuteur (vide si inactif) -->
+            <TextView
+                android:id="@+id/txtTimer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/accent"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btnSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="1.0x"
+                android:textColor="@color/text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnLock"
+                style="@style/TopIcon"
+                android:contentDescription="Verrouiller l'écran"
+                android:src="@drawable/ic_lock" />
+
+            <ImageButton
+                android:id="@+id/btnMore"
+                style="@style/TopIcon"
+                android:contentDescription="Plus d'options"
+                android:src="@drawable/ic_more" />
+        </LinearLayout>
+
+        <!-- Titre du livre / de la série -->
+        <TextView
+            android:id="@+id/txtBook"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:paddingHorizontal="16dp"
+            android:text="Aucun livre"
+            android:textColor="@color/text"
+            android:textSize="20sp" />
+
+        <!-- Avancement dans le livre entier -->
+        <ProgressBar
+            android:id="@+id/bookProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="8dp"
+            android:max="1000"
+            android:progressBackgroundTint="@color/track"
+            android:progressTint="@color/accent" />
+
+        <TextView
+            android:id="@+id/txtFiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:textColor="@color/muted"
+            android:textSize="15sp" />
+
+        <!-- Jaquette : un appui = lecture / pause -->
+        <FrameLayout
+            android:id="@+id/coverBox"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginHorizontal="24dp"
+            android:layout_marginVertical="12dp"
+            android:layout_weight="1"
+            android:foreground="?attr/selectableItemBackground">
+
+            <ImageView
+                android:id="@+id/cover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Lecture / pause"
+                android:scaleType="fitCenter"
+                android:src="@drawable/cover_placeholder" />
+
+            <!-- Icône ▶ affichée sur la jaquette quand c'est en pause -->
+            <ImageView
+                android:id="@+id/coverPlayIcon"
+                android:layout_width="88dp"
+                android:layout_height="88dp"
+                android:layout_gravity="center"
+                android:background="@drawable/overlay_bg"
+                android:importantForAccessibility="no"
+                android:padding="18dp"
+                android:src="@drawable/ic_play" />
+        </FrameLayout>
+
+        <!-- Fichier précédent / nom du fichier (appui = liste) / fichier suivant -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <ImageButton
+                android:id="@+id/btnPrev"
+                style="@style/TopIcon"
+                android:contentDescription="Fichier précédent"
+                android:src="@drawable/ic_prev" />
+
+            <TextView
+                android:id="@+id/txtTrack"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:drawablePadding="4dp"
+                android:ellipsize="middle"
+                android:gravity="center"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textSize="16sp"
+                app:drawableEndCompat="@drawable/ic_expand"
+                app:drawableTint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/btnNext"
+                style="@style/TopIcon"
+                android:contentDescription="Fichier suivant"
+                android:src="@drawable/ic_next" />
+        </LinearLayout>
+
+        <!-- Position dans le fichier en cours -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <TextView
+                android:id="@+id/txtElapsed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="56dp"
+                android:text="0:00"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <SeekBar
+                android:id="@+id/seek"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:progressBackgroundTint="@color/track"
+                android:progressTint="@color/accent"
+                android:thumbTint="@color/accent" />
+
+            <TextView
+                android:id="@+id/txtRemaining"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:minWidth="56dp"
+                android:text="-0:00"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <!-- -1 m / -10 s / lecture / +10 s / +1 m -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/btnBack60"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:orientation="vertical">
+                <ImageView android:layout_width="44dp" android:layout_height="44dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_rewind"
+                    app:tint="@color/muted" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="1 m" android:textColor="@color/muted" android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnBack10"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:orientation="vertical">
+                <ImageView android:layout_width="44dp" android:layout_height="44dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_rewind"
+                    app:tint="@color/muted" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="10 s" android:textColor="@color/muted" android:textSize="15sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnPlay"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:background="@drawable/play_bg"
+                android:contentDescription="Lecture / pause"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_play"
+                app:tint="@color/bg" />
+
+            <LinearLayout
+                android:id="@+id/btnFwd10"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:orientation="vertical">
+                <ImageView android:layout_width="44dp" android:layout_height="44dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_forward"
+                    app:tint="@color/muted" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="10 s" android:textColor="@color/muted" android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnFwd60"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:orientation="vertical">
+                <ImageView android:layout_width="44dp" android:layout_height="44dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_forward"
+                    app:tint="@color/muted" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="1 m" android:textColor="@color/muted" android:textSize="15sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Voile de verrouillage : bloque tous les appuis (poche, enfants…) sauf le cadenas -->
+    <FrameLayout
+        android:id="@+id/lockOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#55000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btnUnlock"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="16dp"
+            android:background="@drawable/play_bg"
+            android:contentDescription="Déverrouiller"
+            android:padding="16dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_lock"
+            app:tint="@color/bg" />
+    </FrameLayout>
+</FrameLayout>

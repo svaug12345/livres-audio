@@ -1,0 +1,49 @@
+# Compile l'APK sur les serveurs GitHub à chaque push,
+# puis le publie dans "Releases" pour le télécharger depuis le téléphone.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Compiler l'APK
+        run: gradle assembleRelease
+
+      - name: Lire le numéro de version
+        id: version
+        run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+
+      - name: Renommer l'APK
+        run: cp app/build/outputs/apk/release/app-release.apk "LivresAudio-v${{ steps.version.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LivresAudio
+          path: LivresAudio-*.apk
+
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Livres audio v${{ steps.version.outputs.name }}
+          files: LivresAudio-*.apk
+          make_latest: true

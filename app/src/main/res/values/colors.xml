@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FF0E1012</color>          <!-- fond quasi noir -->
+    <color name="surface">#FF1A1D21</color>     <!-- fond des lignes sélectionnées -->
+    <color name="accent">#FF4FC3F7</color>      <!-- bleu clair (barres, curseur) -->
+    <color name="text">#FFE6E6E6</color>
+    <color name="muted">#FF9AA0A6</color>
+    <color name="track">#FF3A3F45</color>       <!-- partie non remplie des barres -->
+</resources>
