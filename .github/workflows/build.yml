@@ -1,5 +1,5 @@
-# Compile l'APK sur les serveurs GitHub à chaque push,
-# puis le publie dans "Releases" pour le télécharger depuis le téléphone.
+# Compile l'APK (installation directe) et l'AAB (pour Google Play) sur les serveurs GitHub
+# à chaque push, puis les publie dans "Releases".
 name: Build APK
 
 on:
@@ -23,27 +23,34 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "8.11.1"   # minimum demandé par le plugin Android 8.9
 
-      - name: Compiler l'APK
-        run: gradle assembleRelease
+      # assembleRelease = APK à installer à la main ; bundleRelease = AAB, seul format accepté par Google Play
+      - name: Compiler l'APK et l'AAB
+        run: gradle assembleRelease bundleRelease
 
       - name: Lire le numéro de version
         id: version
         run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
 
-      - name: Renommer l'APK
-        run: cp app/build/outputs/apk/release/app-release.apk "LivresAudio-v${{ steps.version.outputs.name }}.apk"
+      - name: Renommer les fichiers
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "LivresAudio-v${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "LivresAudio-v${{ steps.version.outputs.name }}-GooglePlay.aab"
 
       - uses: actions/upload-artifact@v4
         with:
           name: LivresAudio
-          path: LivresAudio-*.apk
+          path: |
+            LivresAudio-*.apk
+            LivresAudio-*.aab
 
       - name: Publier la release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
           name: Livres audio v${{ steps.version.outputs.name }}
-          files: LivresAudio-*.apk
+          files: |
+            LivresAudio-*.apk
+            LivresAudio-*.aab
           make_latest: true

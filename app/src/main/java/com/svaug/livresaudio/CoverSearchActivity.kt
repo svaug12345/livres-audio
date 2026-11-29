@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -85,7 +86,12 @@ class CoverSearchActivity : AppCompatActivity() {
 
         b.web.settings.javaScriptEnabled = true
         b.web.settings.domStorageEnabled = true
-        b.web.webViewClient = WebViewClient()
+        b.web.webViewClient = object : WebViewClient() {
+            // À chaque changement de page : le retour « dans la page » n'est utile que s'il y a un historique
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                backInPage.isEnabled = view.canGoBack()
+            }
+        }
         b.web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 b.loading.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
@@ -114,6 +120,7 @@ class CoverSearchActivity : AppCompatActivity() {
             setResult(RESULT_OK)
             finish()
         }
+        onBackPressedDispatcher.addCallback(this, backInPage)
         search()
     }
 
@@ -122,9 +129,15 @@ class CoverSearchActivity : AppCompatActivity() {
         b.web.loadUrl("https://www.google.com/search?tbm=isch&q=$q")
     }
 
-    @Deprecated("Bouton retour : on navigue d'abord dans la page")
-    override fun onBackPressed() {
-        if (b.web.canGoBack()) b.web.goBack() else super.onBackPressed()
+    /**
+     * Bouton retour : on recule d'abord dans la page Google, puis on quitte l'écran.
+     * Depuis Android 16 (« retour prédictif »), l'ancien onBackPressed() n'est plus appelé :
+     * on passe donc par un « callback » enregistré auprès du dispatcher de retour.
+     * Il n'est actif (isEnabled) que lorsque la page a un historique à remonter ;
+     * sinon le système gère le retour lui-même (avec la jolie animation d'aperçu).
+     */
+    private val backInPage = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { b.web.goBack() }
     }
 
     /** Étape 1 : le script dit quelle image est sous le doigt et où elle est. */

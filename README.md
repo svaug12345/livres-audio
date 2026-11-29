@@ -25,6 +25,13 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.9.0 (préparation Google Play)
+- Cible Android 16 (API 36), exigée par Google Play pour toute nouvelle appli ; plugin Android 8.9.3, Gradle 8.11.1
+- Retour « prédictif » d'Android 16 : la recherche de couverture recule dans la page avec un OnBackPressedCallback
+- GitHub Actions fabrique aussi l'AAB (`LivresAudio-vX-GooglePlay.aab`), seul format accepté par Google Play
+- Dossier `play-store/` : icône 512 px, bannière 1024×500, textes de la fiche
+- Politique de confidentialité : https://baiji.fr/livres-audio/confidentialite.html
+
 ## Nouveautés v1.8.1
 - NAS : test de connexion détaillé (message clair pour chaque problème), correction auto de l'adresse et des dossiers (/volume1/…)
 

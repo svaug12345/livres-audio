@@ -5,19 +5,21 @@ plugins {
 
 android {
     namespace = "com.svaug.livresaudio"
-    compileSdk = 35
+    compileSdk = 36   // Android 16
 
     defaultConfig {
         applicationId = "com.svaug.livresaudio"
         minSdk = 26          // Android 8 minimum
-        targetSdk = 35
+        targetSdk = 36   // exigé par Google Play pour toute nouvelle appli depuis le 31/08/2026
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 12
-        versionName = "1.8.1"
+        versionCode = 13
+        versionName = "1.9.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
     // par-dessus l'ancienne version sans tout désinstaller (et sans perdre la progression).
+    // Pour Google Play, cette même clé sert de « clé d'importation » (upload key) :
+    // Google re-signe ensuite l'appli avec SA propre clé (Play App Signing).
     signingConfigs {
         create("release") {
             storeFile = file("livresaudio.jks")
