@@ -5,6 +5,10 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # Pas de nouvelle version de l'appli quand on ne touche qu'à la fiche Play Store ou aux captures
+    paths-ignore:
+      - "play-store/**"
+      - ".github/workflows/captures.yml"
   workflow_dispatch:
 
 permissions:
