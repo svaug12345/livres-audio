@@ -12,8 +12,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 35
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 11
-        versionName = "1.8.0"
+        versionCode = 12
+        versionName = "1.8.1"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour

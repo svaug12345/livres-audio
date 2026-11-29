@@ -37,8 +37,12 @@ object Nas {
 
     /** Réglages du NAS, ou null s'ils ne sont pas remplis. */
     fun config(ctx: Context): Config? {
-        val url = Store.str(ctx, Store.NAS_URL).trimEnd('/')
-        val roots = Store.str(ctx, Store.NAS_ROOTS).lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // Corrige les erreurs de saisie courantes :
+        // "192.168.1.161:5005" → "http://192.168.1.161:5005" ; "/volume1/Naslouseb/…" → "/Naslouseb/…"
+        var url = Store.str(ctx, Store.NAS_URL).trim().trimEnd('/')
+        if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) url = "http://$url"
+        val roots = Store.str(ctx, Store.NAS_ROOTS).lines().map { it.trim().trimEnd('/') }.filter { it.isNotEmpty() }
+            .map { r -> ("/" + r.trimStart('/')).replace(Regex("^/volume\\d+/"), "/") }
         if (url.isEmpty() || roots.isEmpty()) return null
         return Config(url, Store.str(ctx, Store.NAS_USER), Store.str(ctx, Store.NAS_PASS), roots)
     }
@@ -65,8 +69,15 @@ object Nas {
             .apply { headers(ctx).forEach { (k, v) -> header(k, v) } }
             .build()
         client.newCall(req).execute().use { r ->
-            if (r.code == 401) throw IOException("NAS : identifiant ou mot de passe refusé")
-            if (!r.isSuccessful) throw IOException("NAS : erreur ${r.code} sur $path")
+            // Un serveur WebDAV répond "207 Multi-Status" à PROPFIND ; tout le reste a une explication
+            when {
+                r.code == 401 -> throw IOException("identifiant ou mot de passe refusé (401)")
+                r.code == 403 -> throw IOException("accès interdit à « $path » (403) : ton utilisateur n'a pas le droit de lire ce dossier partagé")
+                r.code == 404 -> throw IOException("dossier « $path » introuvable (404) : il doit commencer par le nom du dossier partagé, ex. /Naslouseb/1 - Series")
+                r.code == 405 || r.code == 501 -> throw IOException("cette adresse n'est pas le serveur WebDAV (${r.code}) : vérifie le port (5005 / 5006) ou la règle de proxy inversé")
+                r.code in 300..399 -> throw IOException("redirection (${r.code}) vers ${r.header("Location")} : l'adresse mène sans doute à la page de connexion DSM, pas à WebDAV")
+                r.code != 207 -> throw IOException("réponse inattendue (${r.code}) : l'adresse ne répond pas comme un serveur WebDAV")
+            }
             val self = path.trimEnd('/')
             return parse(r.body!!.string()).filter { it.path.trimEnd('/') != self }
         }
@@ -158,12 +169,31 @@ object Nas {
     }
 
     /** Test de connexion pour l'écran Réglages : renvoie un message lisible. */
+    /**
+     * Test de connexion pour l'écran Réglages, étape par étape, avec un message clair
+     * à chaque problème (adresse, réseau, certificat, identifiants, dossier).
+     */
     fun test(ctx: Context): String {
         val c = config(ctx) ?: return "Renseigne l'adresse du NAS et au moins un dossier."
-        return try {
-            c.roots.joinToString("\n") { root -> "✓ $root : ${list(ctx, c, root).size} élément(s)" }
-        } catch (e: Exception) {
-            "✗ ${e.message}"
+        val out = StringBuilder("Adresse utilisée : ${c.url}\n")
+        if (c.user.isEmpty()) out.append("⚠ Pas d'utilisateur renseigné.\n")
+        for (root in c.roots) {
+            out.append("\n$root\n")
+            try {
+                val n = list(ctx, c, root).size
+                out.append("✓ OK : $n élément(s)\n")
+            } catch (e: java.net.UnknownHostException) {
+                out.append("✗ adresse inconnue : vérifie le nom (ou l'entrée DNS chez OVH)\n"); break
+            } catch (e: java.net.ConnectException) {
+                out.append("✗ connexion refusée : WebDAV Server n'est pas lancé, mauvais port, ou port non ouvert sur la box\n"); break
+            } catch (e: java.net.SocketTimeoutException) {
+                out.append("✗ pas de réponse : hors de la maison, l'adresse 192.168… ne marche pas ; sinon port bloqué\n"); break
+            } catch (e: javax.net.ssl.SSLException) {
+                out.append("✗ problème de certificat https : ${e.message}\n"); break
+            } catch (e: Exception) {
+                out.append("✗ ${e.message}\n")
+            }
         }
+        return out.toString().trim()
     }
 }

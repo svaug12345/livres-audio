@@ -25,6 +25,9 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.8.1
+- NAS : test de connexion détaillé (message clair pour chaque problème), correction auto de l'adresse et des dossiers (/volume1/…)
+
 ## Nouveautés v1.8.0
 - Durée estimée (≈) quand certains fichiers n'ont pas encore donné leur durée ; % écouté dans le lecteur et la bibliothèque
 - Bibliothèque : vue grille 2 colonnes centrée sur les affiches (bouton ▦ / ☰), affiches plus grandes en liste
