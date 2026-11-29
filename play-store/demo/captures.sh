@@ -34,11 +34,15 @@ photo() {   # photo <nom> : capture l'écran en PNG
   adb exec-out screencap -p > "$SORTIE/$1.png"
   echo "📸 $1"
 }
-toucher() { # toucher <identifiant ou texte:…> : appuie sur un élément de l'écran
+lire_ecran() { # lire_ecran <fichier> : photographie l'arbre des éléments affichés (XML)
+  adb shell rm -f /sdcard/ui.xml
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-  adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
-  local xy
-  xy=$(python3 "$DEMO/toucher.py" /tmp/ui.xml "$1")   # échoue (et arrête le script) si l'élément manque
+  adb pull /sdcard/ui.xml "$1" > /dev/null
+}
+toucher() { # toucher <identifiant ou texte:…> [arbre déjà lu] : appuie sur un élément de l'écran
+  local arbre="${2:-}" xy
+  if [ -z "$arbre" ]; then arbre=/tmp/ui.xml; lire_ecran $arbre; fi
+  xy=$(python3 "$DEMO/toucher.py" "$arbre" "$1")   # échoue (et arrête le script) si l'élément manque
   adb shell input tap $xy
 }
 
@@ -83,14 +87,17 @@ demo notifications -e visible false
 # ---------- 3. Les écrans ----------
 adb shell am start -W -n $PKG/.MainActivity
 sleep 5
-toucher btnPlay                          # lecture : bouton pause, minuteur qui décompte
+# Pendant la lecture, l'écran bouge sans arrêt et uiautomator ne sait plus le lire
+# (« could not get idle state ») : on repère donc les boutons du lecteur AVANT de lancer la lecture.
+lire_ecran /tmp/lecteur.xml
+toucher btnPlay /tmp/lecteur.xml                         # lecture : bouton pause, minuteur qui décompte
 photo 01-lecteur 4
 
-toucher btnTimer
+toucher btnTimer /tmp/lecteur.xml
 photo 05-minuteur
 adb shell input keyevent KEYCODE_BACK
 
-toucher btnLibrary
+toucher btnLibrary /tmp/lecteur.xml
 photo 02-bibliotheque-grille 4
 toucher btnView                          # passe en liste
 photo 03-bibliotheque-liste 3
@@ -105,7 +112,7 @@ photo 06-statistiques 3
 adb shell input keyevent KEYCODE_BACK
 
 sleep 2
-toucher btnMore                          # menu ⋮ du lecteur
+toucher btnMore /tmp/lecteur.xml         # menu ⋮ du lecteur
 photo 07-menu
 adb shell input keyevent KEYCODE_BACK
 
