@@ -118,6 +118,9 @@ def reglages():
     entier("long", f"chT:{bid}", NOW - 2 * 3_600_000)
     chaine(f"chF:{bid}", "Chapitre 07.mp3")
 
+    # Dossier du téléphone « déjà choisi » : sinon la bibliothèque ouvrirait le sélecteur de dossier
+    # d'Android par-dessus la capture. Il n'est relu qu'en touchant ↻ (on n'y touche pas).
+    chaine("root", "content://com.android.externalstorage.documents/tree/primary%3AAudiobooks")
     chaine("current", bid)                    # livre ouvert dans le lecteur
     chaine("tab_key", "BOOK")                 # onglet « Livres » de la bibliothèque
     entier("boolean", "grid", "true")         # bibliothèque en grille d'affiches
