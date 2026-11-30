@@ -406,7 +406,8 @@ class MainActivity : AppCompatActivity() {
                 Opt("👥  Personnages") {
                     startActivity(Intent(this, CharactersActivity::class.java)
                         .putExtra(CharactersActivity.EXTRA_BOOK_ID, bk.id)
-                        .putExtra(CharactersActivity.EXTRA_TRACK, index))
+                        .putExtra(CharactersActivity.EXTRA_TRACK, index)
+                        .putExtra(CharactersActivity.EXTRA_POS, pos))
                 },
                 Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, bk) },
             )

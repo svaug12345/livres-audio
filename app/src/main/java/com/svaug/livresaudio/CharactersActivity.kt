@@ -17,6 +17,7 @@ class CharactersActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_TRACK = "track"       // numéro du fichier en cours (pour éviter les spoilers)
+        const val EXTRA_POS = "pos"           // position dans ce fichier (ms), pour le % d'avancement
     }
 
     private lateinit var book: Book
@@ -56,7 +57,7 @@ class CharactersActivity : AppCompatActivity() {
 
         if (list.isEmpty()) {
             content.addView(Ui.text(this,
-                "Aucun personnage pour l'instant.\n\n« ✨ IA » propose les personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite.",
+                "Aucun personnage pour l'instant.\n\n« ✨ IA » propose les personnages rencontrés jusqu'à l'endroit où tu en es, sans rien dévoiler de la suite.",
                 15, R.color.muted).apply { setPadding(0, Ui.dp(this@CharactersActivity, 24), 0, 0) })
         }
         list.forEachIndexed { i, c ->
@@ -108,8 +109,9 @@ class CharactersActivity : AppCompatActivity() {
     /** Demande à l'IA ; les personnages déjà présents (même nom) ne sont pas dupliqués. */
     private fun generate() {
         val track = intent.getIntExtra(EXTRA_TRACK, 0)
+        val pos = intent.getLongExtra(EXTRA_POS, 0L)        // 0 si absent : début du fichier
         val wait = AlertDialog.Builder(this).setMessage("L'IA cherche les personnages…").setCancelable(false).show()
-        Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track) }) { r ->
+        Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track, pos) }) { r ->
             wait.dismiss()
             r.onSuccess { found ->
                 val known = list.map { it.name.lowercase() }.toSet()

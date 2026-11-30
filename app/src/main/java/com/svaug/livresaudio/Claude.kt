@@ -65,6 +65,31 @@ object Claude {
     }
 
     // ------------------------------------------------------------------
+    // Où j'en suis dans le livre (repère commun à toutes les demandes)
+    // ------------------------------------------------------------------
+
+    /**
+     * Phrase qui dit à l'IA où on en est, en POURCENTAGE du livre entier.
+     * Exemple : « J'en suis à 37 % du livre (4 h 10 écoutées sur ≈ 11 h 15),
+     *            dans le fichier « Chapitre 12 » (12 sur 40), à 18:32 de ce fichier. »
+     *
+     * Pourquoi le % : si un livre n'a que 2 ou 3 gros fichiers, « fichier 1 sur 3 »
+     * ne dit presque rien à l'IA ; « 37 % du livre » lui permet de savoir où s'arrêter.
+     * Le calcul réutilise Book.fraction() : au temps si les durées sont connues,
+     * sinon (durées pas encore lues) au nombre de fichiers.
+     */
+    private fun whereAmI(book: Book, index: Int, positionMs: Long): String {
+        val p = Progress(index = index, position = positionMs)
+        val pct = (book.fraction(p) * 100).toInt()          // 0..100, arrondi vers le bas
+        val current = book.tracks.getOrNull(index)?.name ?: "début"
+        // Les heures ne sont ajoutées que si on connaît (au moins approximativement) la durée totale
+        val hours = if (book.totalMs > 0)
+            " (${formatHours(book.elapsedMs(p))} écoutées sur ${book.hours(book.totalMs)})" else ""
+        return "J'en suis à $pct % du livre$hours, dans le fichier « $current » " +
+            "(${index + 1} sur ${book.tracks.size}), à ${formatTime(positionMs)} de ce fichier."
+    }
+
+    // ------------------------------------------------------------------
     // Les deux usages de l'appli
     // ------------------------------------------------------------------
 
@@ -76,8 +101,7 @@ object Claude {
      */
     fun summary(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, whole: Boolean): String {
         val current = book.tracks.getOrNull(index)?.name ?: "début"
-        val where = "J'en suis au fichier « $current » (${index + 1} sur ${book.tracks.size}), " +
-            "à ${formatTime(positionMs)} de ce fichier."
+        val where = whereAmI(book, index, positionMs)        // repère en % du livre
         val request = if (whole) {
             """
             Fais-moi un résumé de tout ce qui s'est passé depuis le début jusqu'à cet endroit,
@@ -108,10 +132,9 @@ object Claude {
      * L'IA sait où on en est et ne dévoile pas la suite, sauf si la question le demande clairement.
      */
     fun question(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, q: String): String {
-        val current = book.tracks.getOrNull(index)?.name ?: "début"
         val prompt = """
             J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
-            J'en suis au fichier « $current » (${index + 1} sur ${book.tracks.size}), à ${formatTime(positionMs)}.
+            ${whereAmI(book, index, positionMs)}
             Ma question : $q
             Réponds en t'appuyant sur ce que tu sais de cette œuvre, sans rien dévoiler de ce qui se passe
             après l'endroit où j'en suis (sauf si ma question le demande explicitement).
@@ -121,12 +144,11 @@ object Claude {
         return ask(ctx, prompt, 1200)
     }
 
-    /** Personnages rencontrés jusqu'au fichier en cours, sans rien dévoiler de la suite. */
-    fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int): List<Character> {
-        val track = book.tracks.getOrNull(trackIndex)?.name ?: "début"
+    /** Personnages rencontrés jusqu'à l'endroit où on en est (en % du livre), sans rien dévoiler de la suite. */
+    fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int, positionMs: Long): List<Character> {
         val prompt = """
             J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
-            J'en suis au fichier « $track » (${trackIndex + 1} sur ${book.tracks.size}).
+            ${whereAmI(book, trackIndex, positionMs)}
             Liste les personnages importants que j'ai pu rencontrer jusqu'ici, avec 1 à 2 phrases chacun
             pour me rappeler qui ils sont. NE DÉVOILE RIEN de ce qui se passe après ce point.
             Réponds UNIQUEMENT avec du JSON, sans texte autour :
