@@ -150,23 +150,73 @@ object Claude {
         return ask(ctx, prompt, 1200)
     }
 
-    /** Personnages rencontrés jusqu'à l'endroit où on en est (en % du livre), sans rien dévoiler de la suite. */
-    fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int, positionMs: Long): List<Character> {
+    /**
+     * Personnages rencontrés jusqu'à l'endroit où on en est (en % du livre), sans rien dévoiler de la suite.
+     *
+     * On envoie aussi la liste DÉJÀ connue : l'IA renvoie alors la liste COMPLÈTE remise au propre
+     * (doublons fusionnés, descriptions complétées, nouveaux personnages ajoutés).
+     * Sans ça, un même personnage revenait sous deux noms différents
+     * (« Big Brother » / « Big Brother (Grand Frère) ») et n'était pas reconnu comme doublon.
+     */
+    fun characters(ctx: Context, book: Book, cat: Category, trackIndex: Int, positionMs: Long,
+                   known: List<Character> = emptyList()): List<Character> {
+        // Liste actuelle transmise en JSON (vide si c'est la première fois)
+        val knownJson = JSONArray().apply {
+            known.forEach { put(JSONObject().put("nom", it.name).put("description", it.description)) }
+        }
+        val update = if (known.isEmpty()) "" else """
+            Voici ma liste actuelle (une partie a pu être ajoutée à la main) :
+            $knownJson
+            Renvoie la liste COMPLÈTE mise à jour :
+            - garde chaque personnage de ma liste (complète sa description si besoin) ;
+            - FUSIONNE les doublons : un même personnage sous deux noms ou deux descriptions
+              (ex. « Big Brother » et « Big Brother (Grand Frère) », ou « la jeune femme brune »
+              et « la fille aux cheveux noirs ») ne doit apparaître qu'UNE seule fois ;
+            - si on apprend plus tard le vrai nom d'un personnage, utilise ce nom ;
+            - ajoute les nouveaux personnages rencontrés depuis.
+        """.trimIndent()
         val prompt = """
             J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
             ${whereAmI(book, trackIndex, positionMs)}
             Liste les personnages importants que j'ai pu rencontrer jusqu'ici, avec 1 à 2 phrases chacun
-            pour me rappeler qui ils sont. NE DÉVOILE RIEN de ce qui se passe après ce point.
+            pour me rappeler qui ils sont. Chaque personnage n'apparaît qu'une seule fois.
+            NE DÉVOILE RIEN de ce qui se passe après ce point.
+            $update
             Réponds UNIQUEMENT avec du JSON, sans texte autour :
             [{"nom": "…", "description": "…"}]
         """.trimIndent()
-        val text = ask(ctx, prompt)
+        val text = ask(ctx, prompt, 3000)        // un peu plus de place : la liste complète revient
         // On isole le tableau JSON, au cas où Claude ajoute quelques mots autour
         val json = text.substring(text.indexOf('[').coerceAtLeast(0), text.lastIndexOf(']') + 1)
         val arr = JSONArray(json)
-        return (0 until arr.length()).map { arr.getJSONObject(it) }
-            .map { Character(it.optString("nom"), it.optString("description")) }
+        val found = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .map { Character(it.optString("nom").trim(), it.optString("description").trim()) }
             .filter { it.name.isNotBlank() }
+        return dedupe(found)
+    }
+
+    /**
+     * Filet de sécurité côté appli : supprime les doublons évidents même si l'IA en laisse passer.
+     * Deux noms sont « identiques » une fois en minuscules, sans accents et sans ce qui est entre
+     * parenthèses : « Big Brother (Grand Frère) » == « big brother ».
+     * On garde la description la plus longue (souvent la plus complète).
+     */
+    fun dedupe(list: List<Character>): List<Character> {
+        fun key(n: String) = java.text.Normalizer.normalize(n, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")          // enlève les accents
+            .replace(Regex("\\(.*?\\)"), "")          // enlève « (Grand Frère) »
+            .lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        val out = LinkedHashMap<String, Character>()  // garde l'ordre d'apparition
+        for (c in list) {
+            val k = key(c.name).ifEmpty { c.name.lowercase() }
+            val prev = out[k]
+            out[k] = when {
+                prev == null -> c
+                c.description.length > prev.description.length -> prev.copy(description = c.description)
+                else -> prev
+            }
+        }
+        return out.values.toList()
     }
 
     /**

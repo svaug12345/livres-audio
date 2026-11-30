@@ -109,16 +109,19 @@ class CharactersActivity : AppCompatActivity() {
         render()
     }
 
-    /** Demande à l'IA ; les personnages déjà présents (même nom) ne sont pas dupliqués. */
+    /**
+     * Demande à l'IA en lui donnant la liste actuelle : elle renvoie la liste complète remise au propre
+     * (doublons fusionnés). Ça nettoie aussi les doublons déjà enregistrés.
+     */
     private fun generate() {
         val track = intent.getIntExtra(EXTRA_TRACK, 0)
         val pos = intent.getLongExtra(EXTRA_POS, 0L)        // 0 si absent : début du fichier
         val wait = AlertDialog.Builder(this).setMessage("L'IA cherche les personnages…").setCancelable(false).show()
-        Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track, pos) }) { r ->
+        Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track, pos, list) }) { r ->
             wait.dismiss()
             r.onSuccess { found ->
-                val known = list.map { it.name.lowercase() }.toSet()
-                list.addAll(found.filter { it.name.lowercase() !in known })
+                // Par prudence : si l'IA renvoie une liste vide, on ne perd pas l'ancienne
+                if (found.isNotEmpty()) list = found.toMutableList()
                 Store.setCharactersAi(this, book.id, book.tracks.getOrNull(track)?.name ?: "",
                     Claude.percent(book, track, pos))
                 saveAndRender()
