@@ -399,6 +399,7 @@ class MainActivity : AppCompatActivity() {
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
             groups += "IA" to listOf(
+                Opt("🎬  Donne-moi envie (pitch)") { BookActions.pitch(this, bk) },
                 Opt("💬  Poser une question  🎤") { BookActions.askQuestion(this, bk, index, pos, dictation) },
                 Opt("📖  Résumé de ce que j'ai écouté") { summary(bk, index, pos, whole = true) },
                 Opt("🔖  Résumé du dernier chapitre") { summary(bk, index, pos, whole = false) },
@@ -421,6 +422,7 @@ class MainActivity : AppCompatActivity() {
                             "• Un dossier = un livre, une série ou un film ; en stand-up, un fichier = un spectacle.\n" +
                             "• La lecture reprend 10 s avant l'arrêt.\n" +
                             "• 🔖 : un appui pose un marque-page, un appui long affiche la liste.\n" +
+                            "• 🔍 dans la bibliothèque : cherche un titre ou un nom de fichier.\n" +
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
                     )
                     .setPositiveButton("OK", null)

@@ -336,6 +336,13 @@ object Store {
         prefs(ctx).edit().putString(summaryKey(bookId, whole), o.toString()).apply()
     }
 
+    // ---------- Pitch de l'IA (« donne-moi envie ») ----------
+
+    /** Le pitch est gardé pour ne pas repayer l'IA à chaque fois (bouton ↻ pour en redemander un). */
+    fun pitch(ctx: Context, bookId: String): String? = prefs(ctx).getString("pitch:$bookId", null)
+    fun setPitch(ctx: Context, bookId: String, text: String) =
+        prefs(ctx).edit().putString("pitch:$bookId", text).apply()
+
     // ---------- Marque-pages ----------
 
     /**

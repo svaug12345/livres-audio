@@ -31,6 +31,12 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btnSearch"
+            style="@style/TopIcon"
+            android:contentDescription="Chercher un livre"
+            android:src="@drawable/ic_search" />
+
+        <ImageButton
             android:id="@+id/btnView"
             style="@style/TopIcon"
             android:contentDescription="Changer l'affichage (liste / affiches)"
@@ -53,6 +59,38 @@
             style="@style/TopIcon"
             android:contentDescription="Choisir le dossier"
             android:src="@drawable/ic_folder" />
+    </LinearLayout>
+
+    <!-- Barre de recherche (cachée tant qu'on n'a pas touché 🔍) : cherche dans TOUTES les rubriques -->
+    <LinearLayout
+        android:id="@+id/searchBar"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/searchInput"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/accent"
+            android:hint="Titre, série, nom de fichier…"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/muted"
+            android:textSize="17sp" />
+
+        <ImageButton
+            android:id="@+id/btnSearchClose"
+            style="@style/TopIcon"
+            android:contentDescription="Fermer la recherche"
+            android:src="@drawable/ic_close" />
     </LinearLayout>
 
     <!-- Onglets : Séries / Films / Stand-up / Livres / Autres (+ Masqués), remplis dans le code -->

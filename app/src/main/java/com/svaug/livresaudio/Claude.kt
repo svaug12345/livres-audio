@@ -141,6 +141,29 @@ object Claude {
             .filter { it.name.isNotBlank() }
     }
 
+    /**
+     * Pitch façon quatrième de couverture / bande-annonce : donner envie d'écouter, SANS spoiler.
+     * On donne quelques noms de fichiers pour aider l'IA à reconnaître l'œuvre (saison, tome…).
+     */
+    fun pitch(ctx: Context, book: Book, cat: Category): String {
+        val files = book.tracks.take(5).joinToString(", ") { it.name }
+        val length = if (book.totalMs > 0) "durée totale : ${formatHours(book.totalMs)}" else ""
+        val prompt = """
+            J'hésite à écouter « ${book.displayTitle} » (${cat.label.lowercase()}, en audio seul sur mon téléphone).
+            ${book.tracks.size} fichier(s) ; premiers fichiers : $files. $length
+            Fais-moi un pitch qui donne vraiment envie, comme une bande-annonce ou une quatrième de couverture :
+            - une accroche percutante en une phrase ;
+            - le point de départ de l'histoire (uniquement le tout début, AUCUN spoiler) ;
+            - l'ambiance, le genre, ce qui rend l'œuvre unique ;
+            - pourquoi ça passe bien en audio, et pour quel moment (trajet, avant de dormir…).
+            6 à 8 phrases en tout, ton enthousiaste mais honnête.
+            Si tu ne connais pas cette œuvre, dis-le en une phrase et propose seulement ce que le titre laisse deviner,
+            sans inventer d'histoire.
+            Réponds en français, en texte simple sans markdown (ni étoiles ni #).
+        """.trimIndent()
+        return ask(ctx, prompt, 900)
+    }
+
     /** "Que écouter ensuite ?" à partir de toute la bibliothèque et de ce qui a été écouté. */
     fun recommend(ctx: Context, from: Book?): String {
         val hidden = Store.hidden(ctx)

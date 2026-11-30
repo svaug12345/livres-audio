@@ -181,6 +181,21 @@ object BookActions {
             Claude.question(a, book, Store.category(a, book), index, positionMs, q)
         }
 
+    /**
+     * « Donne-moi envie » : affiche le pitch déjà enregistré (gratuit, instantané),
+     * sinon le demande à l'IA et le garde. ↻ = en demander un nouveau.
+     */
+    fun pitch(a: Activity, book: Book, force: Boolean = false) {
+        val title = "🎬 ${book.displayTitle}"
+        val refresh = { pitch(a, book, force = true) }
+        val saved = Store.pitch(a, book.id)
+        if (saved != null && !force) { showText(a, title, saved, refresh = refresh); return }
+        askAi(a, "L'IA prépare un pitch…", title,
+            onSuccess = { Store.setPitch(a, book.id, it) },
+            refresh = refresh,
+        ) { Claude.pitch(a, book, Store.category(a, book)) }
+    }
+
     fun recommend(a: Activity, book: Book?) =
         askAi(a, "L'IA réfléchit…", "Que écouter ensuite ?") { Claude.recommend(a, book) }
 }

@@ -41,6 +41,8 @@ class LibraryActivity : AppCompatActivity() {
     private var tabKeys = listOf<String>()
     private var currentTab: String? = null
     private var buildingTabs = false
+    /** Texte cherché ("" = pas de recherche : on affiche l'onglet choisi). */
+    private var query = ""
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -71,6 +73,7 @@ class LibraryActivity : AppCompatActivity() {
         }
 
         b.btnBack.setOnClickListener { finish() }
+        setupSearch()
         b.btnFolder.setOnClickListener { chooseSource() }
         b.btnRefresh.setOnClickListener { scan() }
         b.btnSort.setOnClickListener {
@@ -79,7 +82,7 @@ class LibraryActivity : AppCompatActivity() {
             Toast.makeText(this, if (m == 0) "Tri : écoutés récemment" else "Tri : A → Z", Toast.LENGTH_SHORT).show()
             show()
         }
-        b.txtEmpty.setOnClickListener { pickFolder.launch(Store.rootUri(this)) }
+        b.txtEmpty.setOnClickListener { if (query.isBlank()) pickFolder.launch(Store.rootUri(this)) }
 
         b.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(t: TabLayout.Tab) {
@@ -167,15 +170,83 @@ class LibraryActivity : AppCompatActivity() {
         buildingTabs = false
         b.tabs.visibility = if (keys.isEmpty()) View.GONE else View.VISIBLE
 
-        adapter.items = groups[currentTab] ?: emptyList()
+        // En recherche : on cache les onglets et on montre les résultats de toutes les rubriques
+        val searching = query.isNotBlank()
+        if (searching) b.tabs.visibility = View.GONE
+        adapter.items = if (searching) search(query) else groups[currentTab] ?: emptyList()
         adapter.notifyDataSetChanged()
 
+        if (searching) {
+            // Aucun résultat : on le dit (sinon l'écran serait juste vide)
+            b.txtEmpty.visibility = if (adapter.items.isEmpty()) View.VISIBLE else View.GONE
+            b.txtEmpty.text = "Aucun livre ne correspond à « $query »."
+            return
+        }
         b.txtEmpty.visibility = if (Library.books.isEmpty()) View.VISIBLE else View.GONE
         b.txtEmpty.text = if (Store.rootUri(this) == null && Nas.config(this) == null)
             "Touche ici pour choisir le dossier qui contient tes livres audio.\n\nChaque sous-dossier = un livre, une série ou un film.\nLe NAS se règle dans ⋮ → Réglages."
         else
             "Aucun fichier audio trouvé.\n\nTouche ici pour choisir un autre dossier, ou ↻ pour actualiser."
     }
+
+    // ------------------------------------------------------------------
+    // Recherche
+    // ------------------------------------------------------------------
+
+    private fun setupSearch() {
+        b.btnSearch.setOnClickListener { openSearch() }
+        b.btnSearchClose.setOnClickListener { closeSearch() }
+        // On filtre à chaque lettre tapée
+        b.searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) { query = e?.toString()?.trim() ?: ""; show() }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
+        })
+        // Touche « Rechercher » du clavier : on range juste le clavier
+        b.searchInput.setOnEditorActionListener { v, _, _ -> hideKeyboard(v); true }
+        // Bouton retour du téléphone : ferme d'abord la recherche
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (b.searchBar.visibility == View.VISIBLE) closeSearch() else finish()
+            }
+        })
+    }
+
+    private fun openSearch() {
+        b.searchBar.visibility = View.VISIBLE
+        b.searchInput.requestFocus()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(b.searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun closeSearch() {
+        hideKeyboard(b.searchInput)
+        b.searchInput.setText("")          // remet query à "" et réaffiche les onglets
+        b.searchBar.visibility = View.GONE
+    }
+
+    private fun hideKeyboard(v: View) {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(v.windowToken, 0)
+    }
+
+    /**
+     * Livres dont le titre (affiché ou d'origine) ou un nom de fichier contient tous les mots cherchés.
+     * Sans tenir compte des majuscules ni des accents : « eleve » trouve « Élève ».
+     * Les correspondances dans le titre passent avant celles trouvées seulement dans les fichiers.
+     */
+    private fun search(q: String): List<Book> {
+        val words = normalize(q).split(' ').filter { it.isNotBlank() }
+        fun matches(text: String) = normalize(text).let { t -> words.all { it in t } }
+        val inTitle = Library.books.filter { matches(it.displayTitle + " " + it.title) }
+        val inFiles = Library.books.filter { it !in inTitle && it.tracks.any { t -> matches(t.name) } }
+        return inTitle + inFiles
+    }
+
+    /** "Élève à l'École" → "eleve a l'ecole" (minuscules, sans accents). */
+    private fun normalize(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
 
     /** Analyse téléphone + NAS dans un fil séparé (pour ne pas figer l'écran). */
     private fun scan() {
@@ -220,6 +291,7 @@ class LibraryActivity : AppCompatActivity() {
             ),
             "Présentation" to BookActions.presentation(this, book, refresh),
             "IA" to listOf(
+                Opt("🎬  Donne-moi envie (pitch)") { BookActions.pitch(this, book) },
                 Opt("💬  Poser une question  🎤") {
                     val p = Store.progress(this, book.id)
                     BookActions.askQuestion(this, book, p.index, p.position, dictation)
