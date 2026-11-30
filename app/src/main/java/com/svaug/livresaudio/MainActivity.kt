@@ -442,17 +442,22 @@ class MainActivity : AppCompatActivity() {
         val title = if (whole) "Jusqu'ici" else "Dernier chapitre"
         val refresh = { summary(bk, index, pos, whole, force = true) }
         val saved = Store.summary(this, bk.id, whole)
+        val pct = Claude.percent(bk, index, pos)              // où on en est maintenant, en % du livre
         if (saved != null && !force) {
             val date = java.text.SimpleDateFormat("d/MM à HH:mm", Locale.FRANCE).format(java.util.Date(saved.time))
-            val moved = if (saved.index != index) "\nTu as avancé depuis : ↻ pour mettre à jour." else ""
+            // « Tu as avancé » dès que le % a bougé d'au moins 1 point (ou de fichier, pour les anciens résumés)
+            val moved = if (if (saved.percent >= 0) pct > saved.percent else saved.index != index)
+                "\nTu en es à $pct % : ↻ pour mettre à jour." else ""
+            val at = if (saved.percent >= 0) "à ${saved.percent} % du livre" else "jusqu'à « ${saved.track} »"
             BookActions.showText(this, title,
-                "Résumé du $date, jusqu'à « ${saved.track} ».$moved\n\n${saved.text}", refresh = refresh)
+                "Résumé $at (fait le $date).$moved\n\n${saved.text}", refresh = refresh)
             return
         }
         val track = bk.tracks.getOrNull(index)?.name ?: ""
         BookActions.askAi(this, "L'IA prépare le résumé…", title,
-            onSuccess = { Store.saveSummary(this, bk.id, whole, Store.Summary(it, index, track, System.currentTimeMillis())) },
+            onSuccess = { Store.saveSummary(this, bk.id, whole, Store.Summary(it, index, track, System.currentTimeMillis(), pct)) },
             refresh = refresh,
+            header = "Résumé à $pct % du livre.",
         ) { Claude.summary(this, bk, Store.category(this, bk), index, pos, whole) }
     }
 

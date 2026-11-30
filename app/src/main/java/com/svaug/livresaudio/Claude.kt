@@ -78,9 +78,13 @@ object Claude {
      * Le calcul réutilise Book.fraction() : au temps si les durées sont connues,
      * sinon (durées pas encore lues) au nombre de fichiers.
      */
+    /** Avancement en % du livre entier (0..100, arrondi vers le bas), pour l'IA et pour l'affichage. */
+    fun percent(book: Book, index: Int, positionMs: Long): Int =
+        (book.fraction(Progress(index = index, position = positionMs)) * 100).toInt()
+
     private fun whereAmI(book: Book, index: Int, positionMs: Long): String {
         val p = Progress(index = index, position = positionMs)
-        val pct = (book.fraction(p) * 100).toInt()          // 0..100, arrondi vers le bas
+        val pct = percent(book, index, positionMs)
         val current = book.tracks.getOrNull(index)?.name ?: "début"
         // Les heures ne sont ajoutées que si on connaît (au moins approximativement) la durée totale
         val hours = if (book.totalMs > 0)
@@ -121,6 +125,8 @@ object Claude {
             $where
             ${request.trimIndent()}
             NE DÉVOILE RIEN de ce qui se passe après cet endroit.
+            Commence directement par le résumé : pas de phrase d'introduction ni d'avertissement
+            sur la précision de l'endroit où j'en suis (l'appli affiche déjà le % au-dessus).
             Si tu ne connais pas assez bien cette œuvre, dis-le simplement au lieu d'inventer.
             Réponds en français, en texte simple sans markdown (ni étoiles ni #).
         """.trimIndent()

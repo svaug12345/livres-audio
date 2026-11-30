@@ -120,13 +120,18 @@ object BookActions {
      */
     fun askAi(
         a: Activity, waitText: String, title: String, speakNow: Boolean = false,
-        onSuccess: ((String) -> Unit)? = null, refresh: (() -> Unit)? = null, work: () -> String,
+        onSuccess: ((String) -> Unit)? = null, refresh: (() -> Unit)? = null,
+        header: String = "",                    // ligne affichée au-dessus de la réponse (ex. « Résumé à 37 % du livre »)
+        work: () -> String,
     ) {
         val wait = AlertDialog.Builder(a).setMessage(waitText).setCancelable(false).show()
         Claude.async(a, work) { r ->
             wait.dismiss()
             r.onSuccess { onSuccess?.invoke(it) }
-            showText(a, title, r.getOrElse { "Impossible : ${it.message}" }, speakNow && r.isSuccess, refresh)
+            // L'en-tête n'est ajouté qu'en cas de succès (pas devant un message d'erreur)
+            val text = r.map { if (header.isBlank()) it else "$header\n\n$it" }
+                .getOrElse { "Impossible : ${it.message}" }
+            showText(a, title, text, speakNow && r.isSuccess, refresh)
         }
     }
 

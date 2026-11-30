@@ -52,7 +52,10 @@ class CharactersActivity : AppCompatActivity() {
         val t = Store.charactersAiTime(this, book.id)
         if (t > 0) {
             val date = java.text.SimpleDateFormat("d/MM à HH:mm", java.util.Locale.FRANCE).format(java.util.Date(t))
-            content.addView(Ui.text(this, "Mis à jour par l'IA le $date, jusqu'à « ${Store.charactersAiTrack(this, book.id)} »", 13, R.color.muted))
+            // On affiche le % du livre atteint ; pour une ancienne mise à jour (sans %), le nom du fichier
+            val pc = Store.charactersAiPercent(this, book.id)
+            val at = if (pc >= 0) "à $pc % du livre" else "jusqu'à « ${Store.charactersAiTrack(this, book.id)} »"
+            content.addView(Ui.text(this, "Personnages vus $at (mis à jour par l'IA le $date)", 13, R.color.muted))
         }
 
         if (list.isEmpty()) {
@@ -116,7 +119,8 @@ class CharactersActivity : AppCompatActivity() {
             r.onSuccess { found ->
                 val known = list.map { it.name.lowercase() }.toSet()
                 list.addAll(found.filter { it.name.lowercase() !in known })
-                Store.setCharactersAi(this, book.id, book.tracks.getOrNull(track)?.name ?: "")
+                Store.setCharactersAi(this, book.id, book.tracks.getOrNull(track)?.name ?: "",
+                    Claude.percent(book, track, pos))
                 saveAndRender()
             }
             r.onFailure {

@@ -318,8 +318,11 @@ object Store {
 
     // ---------- Résumés de l'IA gardés en mémoire ----------
 
-    /** Un résumé enregistré : texte, fichier atteint au moment du résumé, date. */
-    data class Summary(val text: String, val index: Int, val track: String, val time: Long)
+    /**
+     * Un résumé enregistré : texte, fichier atteint au moment du résumé, date,
+     * et % du livre écouté à ce moment-là (-1 = résumé fait avant la v1.11.2, % inconnu).
+     */
+    data class Summary(val text: String, val index: Int, val track: String, val time: Long, val percent: Int = -1)
 
     private fun summaryKey(bookId: String, whole: Boolean) = (if (whole) "sumA:" else "sumL:") + bookId
 
@@ -327,12 +330,12 @@ object Store {
         val raw = prefs(ctx).getString(summaryKey(bookId, whole), null) ?: return null
         return runCatching {
             val o = JSONObject(raw)
-            Summary(o.getString("text"), o.optInt("i"), o.optString("tr"), o.optLong("t"))
+            Summary(o.getString("text"), o.optInt("i"), o.optString("tr"), o.optLong("t"), o.optInt("pc", -1))
         }.getOrNull()
     }
 
     fun saveSummary(ctx: Context, bookId: String, whole: Boolean, s: Summary) {
-        val o = JSONObject().put("text", s.text).put("i", s.index).put("tr", s.track).put("t", s.time)
+        val o = JSONObject().put("text", s.text).put("i", s.index).put("tr", s.track).put("t", s.time).put("pc", s.percent)
         prefs(ctx).edit().putString(summaryKey(bookId, whole), o.toString()).apply()
     }
 
@@ -382,8 +385,11 @@ object Store {
     /** Date de la dernière mise à jour des personnages par l'IA (0 = jamais). */
     fun charactersAiTime(ctx: Context, bookId: String): Long = prefs(ctx).getLong("chT:$bookId", 0)
     fun charactersAiTrack(ctx: Context, bookId: String): String = prefs(ctx).getString("chF:$bookId", "") ?: ""
-    fun setCharactersAi(ctx: Context, bookId: String, track: String) =
-        prefs(ctx).edit().putLong("chT:$bookId", System.currentTimeMillis()).putString("chF:$bookId", track).apply()
+    /** % du livre atteint lors de la dernière mise à jour des personnages (-1 = inconnu). */
+    fun charactersAiPercent(ctx: Context, bookId: String): Int = prefs(ctx).getInt("chP:$bookId", -1)
+    fun setCharactersAi(ctx: Context, bookId: String, track: String, percent: Int) =
+        prefs(ctx).edit().putLong("chT:$bookId", System.currentTimeMillis())
+            .putString("chF:$bookId", track).putInt("chP:$bookId", percent).apply()
 
     /** Affichage de la bibliothèque : true = grille 2 colonnes (affiches), false = liste. */
     fun gridView(ctx: Context): Boolean = prefs(ctx).getBoolean("grid", false)
