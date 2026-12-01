@@ -274,7 +274,12 @@ object Store {
 
     // ---------- Minuteur ----------
 
-    fun sleepMinutes(ctx: Context): Int = prefs(ctx).getInt("sleep", 0)
+    /**
+     * Minuteur de sommeil mémorisé : 30 min tant que l'utilisateur n'a rien choisi,
+     * puis son dernier choix devient le nouveau réglage par défaut.
+     * 0 = désactivé, -1 = « fin du fichier en cours ».
+     */
+    fun sleepMinutes(ctx: Context): Int = prefs(ctx).getInt("sleep", 30)
     fun setSleepMinutes(ctx: Context, m: Int) = prefs(ctx).edit().putInt("sleep", m).apply()
 
     // ---------- Statistiques ----------
@@ -432,7 +437,9 @@ object SleepTimer {
     fun init(ctx: Context) {
         if (initDone) return
         initDone = true
-        armedMinutes = Store.sleepMinutes(ctx)
+        val saved = Store.sleepMinutes(ctx)
+        if (saved == -1) endOfTrack = true            // « fin du fichier » mémorisé
+        else armedMinutes = saved.coerceAtLeast(0)
     }
 
     fun arm(ctx: Context, minutes: Int, playingNow: Boolean) {
@@ -444,7 +451,7 @@ object SleepTimer {
 
     fun armEndOfTrack(ctx: Context) {
         armedMinutes = 0
-        Store.setSleepMinutes(ctx, 0)
+        Store.setSleepMinutes(ctx, -1)                // mémorisé comme nouveau choix par défaut
         endAt = 0
         endOfTrack = true
     }
