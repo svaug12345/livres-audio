@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
         )
         Store.addBookmark(this, bk.id, bm)
         android.widget.Toast.makeText(
-            this, "🔖 Marque-page posé à ${formatTime(bm.position)}\n(appui long pour la liste)",
+            this, "🔖 Marque-page posé à ${bookmarkWhere(bk, bm)}\n(appui long pour la liste)",
             android.widget.Toast.LENGTH_SHORT,
         ).show()
         updateBookmarkIcon()
@@ -337,7 +337,7 @@ class MainActivity : AppCompatActivity() {
         if (list.isEmpty()) {
             builder.setMessage("Aucun marque-page pour ce livre.\n\nTouche 🔖 en haut de l'écran pour en poser un, par exemple au moment de t'endormir.")
         } else {
-            builder.setItems(list.map { bookmarkLabel(it) }.toTypedArray()) { _, which ->
+            builder.setItems(list.map { bookmarkLabel(bk, it) }.toTypedArray()) { _, which ->
                 val bm = list[which]
                 saveCurrent()
                 c.seekTo(bm.index.coerceIn(0, (c.mediaItemCount - 1).coerceAtLeast(0)), bm.position)
@@ -364,8 +364,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** "Hier 23:05" / "Aujourd'hui 08:12" / "27/11 22:40", puis le fichier et la position. */
-    private fun bookmarkLabel(bm: Store.Bookmark): String {
+    /**
+     * Où se trouve le marque-page, sans le nom du chapitre : "42 % · 3:12:05".
+     * Le minutage est compté depuis le début du LIVRE (fichiers précédents + position
+     * dans le fichier), pas depuis le début du chapitre : sinon, sans le nom du chapitre,
+     * "12:30" ne voudrait rien dire.
+     */
+    private fun bookmarkWhere(bk: Book, bm: Store.Bookmark): String {
+        val pct = Claude.percent(bk, bm.index, bm.position)   // % du livre entier
+        val elapsed = bk.elapsedMs(Progress(index = bm.index, position = bm.position))
+        return "$pct % · ${formatTime(elapsed)}"
+    }
+
+    /** "Hier 23:05" / "Aujourd'hui 08:12" / "27/11 22:40", puis le % et le minutage. */
+    private fun bookmarkLabel(bk: Book, bm: Store.Bookmark): String {
         val cal = java.util.Calendar.getInstance()
         val today = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
         cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
@@ -378,7 +390,7 @@ class MainActivity : AppCompatActivity() {
             yesterday -> "Hier $hour"
             else -> java.text.SimpleDateFormat("d/MM HH:mm", Locale.FRANCE).format(java.util.Date(bm.time))
         }
-        return "$date\n${bm.track} · ${formatTime(bm.position)}"
+        return "$date\n${bookmarkWhere(bk, bm)}"
     }
 
     /** Icône 🔖 en teal quand le livre a au moins un marque-page. */
