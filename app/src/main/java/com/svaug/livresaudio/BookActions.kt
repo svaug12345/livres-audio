@@ -96,9 +96,28 @@ object BookActions {
      * speakNow = lecture immédiate (question dictée : on reste "mains libres").
      */
     fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null) {
+        // Texte dans une vraie zone qui défile (au lieu de setMessage) : les longues réponses
+        // de l'IA (résumés) restent lisibles en entier, avec une barre de défilement visible
+        // et un fondu en bas qui montre qu'il y a une suite.
+        val tv = android.widget.TextView(a).apply {
+            this.text = text
+            textSize = 17f
+            setLineSpacing(0f, 1.15f)                       // un peu d'air entre les lignes
+            setTextColor(androidx.core.content.ContextCompat.getColor(a, R.color.text))
+            setTextIsSelectable(true)                       // on peut copier un passage
+            val p = Ui.dp(a, 24)
+            setPadding(p, Ui.dp(a, 8), p, Ui.dp(a, 16))
+        }
+        val scroll = android.widget.ScrollView(a).apply {
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false                // barre toujours visible
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(Ui.dp(a, 32))
+            addView(tv)
+        }
         val b = AlertDialog.Builder(a)
             .setTitle(title)
-            .setMessage(text)
+            .setView(scroll)
             .setPositiveButton("OK", null)
             .setNeutralButton("🔊 Écouter", null)          // comportement défini plus bas
             .setOnDismissListener { Voice.stop(a) }         // fermer = arrêter la voix

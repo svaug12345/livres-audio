@@ -48,11 +48,15 @@ object Claude {
                 throw IOException("IA (${r.code}) : $msg")
             }
             // La réponse contient une liste de blocs ; on garde le texte
-            val content = JSONObject(txt).getJSONArray("content")
-            return (0 until content.length()).map { content.getJSONObject(it) }
+            val json = JSONObject(txt)
+            val content = json.getJSONArray("content")
+            val text = (0 until content.length()).map { content.getJSONObject(it) }
                 .filter { it.optString("type") == "text" }
                 .joinToString("") { it.getString("text") }
                 .trim()
+            // Si l'IA a atteint la limite de longueur, sa réponse est coupée : on le signale
+            // au lieu d'afficher une phrase qui s'arrête au milieu d'un mot.
+            return if (json.optString("stop_reason") == "max_tokens") "$text…\n\n(Réponse coupée : trop longue.)" else text
         }
     }
 
@@ -108,8 +112,13 @@ object Claude {
         val where = whereAmI(book, index, positionMs)        // repère en % du livre
         val request = if (whole) {
             """
-            Fais-moi un résumé de tout ce qui s'est passé depuis le début jusqu'à cet endroit,
-            pour me remettre l'histoire en tête (10 à 15 phrases, dans l'ordre chronologique).
+            Fais-moi un résumé de tout ce qui s'est passé depuis le début jusqu'à cet endroit.
+            Le but : que je maîtrise les points clés pour bien suivre la suite
+            (qui sont les personnages importants, ce qu'ils veulent, les événements marquants, les enjeux).
+            Dans l'ordre chronologique, en 3 à 5 paragraphes courts (3 ou 4 phrases chacun),
+            un paragraphe par grande étape de l'histoire, séparés par une ligne vide.
+            Termine par une ligne « À retenir : » suivie de 3 à 5 points clés,
+            un par ligne, chacun commençant par « • ».
             """
         } else {
             val justStarted = positionMs < 3 * 60_000 && index > 0
@@ -117,7 +126,9 @@ object Claude {
             """
             Résume uniquement le dernier chapitre / épisode que j'ai écouté : « $chapter »
             ${if (justStarted) "(je l'ai fini)." else "(je suis en train de l'écouter, arrête-toi à l'endroit où j'en suis)."}
-            5 à 8 phrases.
+            Le but : que je maîtrise les points clés de ce passage pour bien suivre la suite.
+            2 ou 3 paragraphes courts séparés par une ligne vide, puis une ligne « À retenir : »
+            suivie de 2 ou 3 points clés, un par ligne, chacun commençant par « • ».
             """
         }
         val prompt = """
@@ -130,7 +141,7 @@ object Claude {
             Si tu ne connais pas assez bien cette œuvre, dis-le simplement au lieu d'inventer.
             Réponds en français, en texte simple sans markdown (ni étoiles ni #).
         """.trimIndent()
-        return ask(ctx, prompt, 1500)
+        return ask(ctx, prompt, 3000)     // large marge : la réponse ne doit jamais être coupée
     }
 
     /**
