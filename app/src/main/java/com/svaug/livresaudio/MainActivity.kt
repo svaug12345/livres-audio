@@ -337,7 +337,20 @@ class MainActivity : AppCompatActivity() {
         if (list.isEmpty()) {
             builder.setMessage("Aucun marque-page pour ce livre.\n\nTouche 🔖 en haut de l'écran pour en poser un, par exemple au moment de t'endormir.")
         } else {
-            builder.setItems(list.map { bookmarkLabel(bk, it) }.toTypedArray()) { _, which ->
+            // Liste "aérée" : chaque marque-page dans sa propre ligne avec de l'espace
+            // au-dessus et en dessous, et un trait fin entre deux marque-pages.
+            val labels = list.map { bookmarkLabel(bk, it) }
+            val adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+                override fun getView(pos: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                    val v = super.getView(pos, convertView, parent) as android.widget.TextView
+                    val h = Ui.dp(this@MainActivity, 24)       // marge gauche/droite
+                    val vert = Ui.dp(this@MainActivity, 14)    // espace au-dessus / en dessous
+                    v.setPadding(h, vert, h, vert)
+                    v.setLineSpacing(Ui.dp(this@MainActivity, 4).toFloat(), 1f)  // air entre la date et le minutage
+                    return v
+                }
+            }
+            builder.setAdapter(adapter) { _, which ->
                 val bm = list[which]
                 saveCurrent()
                 c.seekTo(bm.index.coerceIn(0, (c.mediaItemCount - 1).coerceAtLeast(0)), bm.position)
@@ -354,6 +367,11 @@ class MainActivity : AppCompatActivity() {
         builder.setPositiveButton("Poser ici") { _, _ -> addBookmark() }
         builder.setNegativeButton("Fermer", null)
         val dlg = builder.show()
+        // Séparateur discret entre les marque-pages
+        dlg.listView?.apply {
+            divider = android.graphics.drawable.ColorDrawable(0x33FFFFFF)   // blanc à 20 % d'opacité
+            dividerHeight = Ui.dp(this@MainActivity, 1)
+        }
         // Appui long sur une ligne = supprimer ce marque-page
         dlg.listView?.setOnItemLongClickListener { _, _, pos, _ ->
             Store.removeBookmark(this, bk.id, list[pos])
