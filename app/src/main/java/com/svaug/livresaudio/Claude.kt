@@ -56,7 +56,11 @@ object Claude {
                 .trim()
             // Si l'IA a atteint la limite de longueur, sa réponse est coupée : on le signale
             // au lieu d'afficher une phrase qui s'arrête au milieu d'un mot.
-            return if (json.optString("stop_reason") == "max_tokens") "$text…\n\n(Réponse coupée : trop longue.)" else text
+            if (json.optString("stop_reason") != "max_tokens") return text
+            // Réponse coupée : plutôt qu'une phrase qui s'arrête au milieu d'un mot,
+            // on garde le texte jusqu'à la dernière phrase complète.
+            val end = maxOf(text.lastIndexOf(". "), text.lastIndexOf(".\n"), text.lastIndexOf("!"), text.lastIndexOf("?"))
+            return (if (end > 0) text.substring(0, end + 1) else text) + "\n\n(La suite a été coupée : touche ↻ Actualiser.)"
         }
     }
 
@@ -111,14 +115,31 @@ object Claude {
         val current = book.tracks.getOrNull(index)?.name ?: "début"
         val where = whereAmI(book, index, positionMs)        // repère en % du livre
         val request = if (whole) {
+            // Ce qui compte, c'est le passage juste avant l'arrêt (souvent écouté à moitié
+            // endormi). Le début, lui, est condensé : plus on avance dans le livre, plus
+            // il est résumé "de loin". Les budgets en mots gardent la réponse courte,
+            // donc jamais coupée.
+            val pct = percent(book, index, positionMs)
+            val earlyWords = when {
+                pct < 10 -> 0       // tout début : pas de partie "avant", seulement le récent
+                pct < 30 -> 80
+                pct < 60 -> 100
+                else -> 120         // même avec beaucoup d'histoire, le début reste bref
+            }
+            val early = if (earlyWords == 0) "" else """
+            1) Une ligne « L'histoire jusque-là : » puis UN seul paragraphe de $earlyWords mots maximum,
+               qui condense tout le début : seulement l'essentiel (personnages principaux, situation, grands tournants).
             """
-            Fais-moi un résumé de tout ce qui s'est passé depuis le début jusqu'à cet endroit.
-            Le but : que je maîtrise les points clés pour bien suivre la suite
-            (qui sont les personnages importants, ce qu'ils veulent, les événements marquants, les enjeux).
-            Dans l'ordre chronologique, en 3 à 5 paragraphes courts (3 ou 4 phrases chacun),
-            un paragraphe par grande étape de l'histoire, séparés par une ligne vide.
-            Termine par une ligne « À retenir : » suivie de 3 à 5 points clés,
-            un par ligne, chacun commençant par « • ».
+            """
+            Fais-moi un résumé pour reprendre l'écoute. Le but : que je maîtrise les points clés pour suivre la suite.
+            Le plus important est ce qui s'est passé JUSTE AVANT l'endroit où je me suis arrêté
+            (je me suis peut-être endormi pendant ce passage).
+            ${early.trimIndent()}
+            ${if (earlyWords == 0) "1)" else "2)"} Une ligne « Juste avant ton arrêt : » puis 2 paragraphes courts (150 à 200 mots en tout)
+               qui racontent en détail les dernières scènes avant cet endroit, dans l'ordre, jusqu'au moment exact où j'en suis.
+            ${if (earlyWords == 0) "2)" else "3)"} Une ligne « À retenir : » suivie de 3 ou 4 points clés, un par ligne, chacun commençant par « • ».
+            Sépare chaque partie et chaque paragraphe par une ligne vide.
+            Au total, pas plus de ${earlyWords + 260} mots : sois concis.
             """
         } else {
             val justStarted = positionMs < 3 * 60_000 && index > 0
@@ -127,7 +148,8 @@ object Claude {
             Résume uniquement le dernier chapitre / épisode que j'ai écouté : « $chapter »
             ${if (justStarted) "(je l'ai fini)." else "(je suis en train de l'écouter, arrête-toi à l'endroit où j'en suis)."}
             Le but : que je maîtrise les points clés de ce passage pour bien suivre la suite.
-            2 ou 3 paragraphes courts séparés par une ligne vide, puis une ligne « À retenir : »
+            2 ou 3 paragraphes courts séparés par une ligne vide (200 mots maximum en tout),
+            en insistant sur la fin du passage, puis une ligne « À retenir : »
             suivie de 2 ou 3 points clés, un par ligne, chacun commençant par « • ».
             """
         }
@@ -141,7 +163,7 @@ object Claude {
             Si tu ne connais pas assez bien cette œuvre, dis-le simplement au lieu d'inventer.
             Réponds en français, en texte simple sans markdown (ni étoiles ni #).
         """.trimIndent()
-        return ask(ctx, prompt, 3000)     // large marge : la réponse ne doit jamais être coupée
+        return ask(ctx, prompt, 8000)     // très large marge : la consigne en mots garde la réponse courte
     }
 
     /**
