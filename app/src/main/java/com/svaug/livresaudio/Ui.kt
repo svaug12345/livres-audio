@@ -13,6 +13,68 @@ import androidx.core.content.ContextCompat
  * (plus court qu'un fichier XML pour des écrans "liste de textes").
  */
 object Ui {
+    /**
+     * Fenêtre d'attente animée pendant que l'IA travaille :
+     * une roue qui tourne, le message principal, et une petite phrase qui change
+     * toutes les 2,5 s avec le temps écoulé, pour montrer que ça avance.
+     * La fenêtre s'arrête toute seule (animation comprise) quand on appelle dismiss().
+     */
+    fun aiWait(a: Activity, text: String): androidx.appcompat.app.AlertDialog {
+        val tips = listOf(
+            "Je rassemble ce que je sais du livre…",
+            "Je fais attention à ne rien dévoiler de la suite…",
+            "Je cherche les points clés…",
+            "Je mets tout ça en forme…",
+            "Encore un petit instant…",
+        )
+        val spinner = android.widget.ProgressBar(a).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(a, R.color.accent))
+        }
+        val main = TextView(a).apply {
+            this.text = text
+            textSize = 17f
+            setTextColor(ContextCompat.getColor(a, R.color.text))
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(a, 16), 0, dp(a, 6))
+        }
+        val sub = TextView(a).apply {
+            this.text = tips[0]
+            textSize = 14f
+            alpha = 0.7f
+            setTextColor(ContextCompat.getColor(a, R.color.text))
+            gravity = android.view.Gravity.CENTER
+        }
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(dp(a, 24), dp(a, 28), dp(a, 24), dp(a, 24))
+            addView(spinner, LinearLayout.LayoutParams(dp(a, 56), dp(a, 56)))
+            addView(main)
+            addView(sub)
+        }
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(a).setView(box).setCancelable(false).create()
+        // Toutes les 2,5 s : phrase suivante (en fondu) + secondes écoulées
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val start = android.os.SystemClock.elapsedRealtime()
+        var i = 0
+        val tick = object : Runnable {
+            override fun run() {
+                i++
+                val secs = (android.os.SystemClock.elapsedRealtime() - start) / 1000
+                sub.animate().alpha(0f).setDuration(200).withEndAction {
+                    sub.text = "${tips[i % tips.size]}  (${secs} s)"
+                    sub.animate().alpha(0.7f).setDuration(200).start()
+                }.start()
+                handler.postDelayed(this, 2500)
+            }
+        }
+        dlg.setOnShowListener { handler.postDelayed(tick, 2500) }
+        dlg.setOnDismissListener { handler.removeCallbacks(tick) }   // on arrête l'animation
+        dlg.show()
+        return dlg
+    }
+
     fun dp(a: Activity, v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     /** Écran = barre de titre avec retour + zone qui défile. Renvoie le conteneur où ajouter le contenu. */

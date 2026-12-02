@@ -116,7 +116,7 @@ class CharactersActivity : AppCompatActivity() {
     private fun generate() {
         val track = intent.getIntExtra(EXTRA_TRACK, 0)
         val pos = intent.getLongExtra(EXTRA_POS, 0L)        // 0 si absent : début du fichier
-        val wait = AlertDialog.Builder(this).setMessage("L'IA cherche les personnages…").setCancelable(false).show()
+        val wait = Ui.aiWait(this, "L'IA cherche les personnages…")
         Claude.async(this, { Claude.characters(this, book, Store.category(this, book), track, pos, list) }) { r ->
             wait.dismiss()
             r.onSuccess { found ->

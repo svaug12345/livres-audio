@@ -143,7 +143,7 @@ object BookActions {
         header: String = "",                    // ligne affichée au-dessus de la réponse (ex. « Résumé à 37 % du livre »)
         work: () -> String,
     ) {
-        val wait = AlertDialog.Builder(a).setMessage(waitText).setCancelable(false).show()
+        val wait = Ui.aiWait(a, waitText)   // fenêtre animée
         Claude.async(a, work) { r ->
             wait.dismiss()
             r.onSuccess { onSuccess?.invoke(it) }

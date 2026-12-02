@@ -92,7 +92,7 @@ class StatsActivity : AppCompatActivity() {
     }
 
     private fun recommend() {
-        val wait = AlertDialog.Builder(this).setMessage("L'IA réfléchit…").setCancelable(false).show()
+        val wait = Ui.aiWait(this, "L'IA réfléchit…")
         val current = Library.find(this, Store.currentBookId(this))
         Claude.async(this, { Claude.recommend(this, current) }) { r ->
             wait.dismiss()

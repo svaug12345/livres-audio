@@ -40,12 +40,35 @@ object Claude {
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
+        // Le réseau du téléphone peut couper la connexion en cours de route
+        // (« Software caused connection abort » : changement Wi-Fi/4G, écran qui s'éteint…).
+        // On réessaie alors jusqu'à 2 fois, après une courte pause, avant d'abandonner.
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                return send(req)
+            } catch (e: IOException) {
+                if (e is ApiError || attempt >= 3) {
+                    if (e is ApiError) throw e
+                    throw IOException("Connexion interrompue (réseau instable ou écran éteint). Réessaie dans un instant.")
+                }
+                Thread.sleep(1500L * attempt)
+            }
+        }
+    }
+
+    /** Erreur renvoyée par l'IA elle-même (clé invalide, quota…) : inutile de réessayer. */
+    private class ApiError(msg: String) : IOException(msg)
+
+    /** Un envoi de la requête et la lecture de la réponse. */
+    private fun send(req: Request): String {
         client.newCall(req).execute().use { r ->
             val txt = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
                 val msg = runCatching { JSONObject(txt).getJSONObject("error").getString("message") }
                     .getOrDefault(txt.take(200))
-                throw IOException("IA (${r.code}) : $msg")
+                throw ApiError("IA (${r.code}) : $msg")
             }
             // La réponse contient une liste de blocs ; on garde le texte
             val json = JSONObject(txt)
