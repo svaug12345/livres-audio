@@ -12,8 +12,8 @@ android {
         minSdk = 26          // Android 8 minimum
         targetSdk = 36   // exigé par Google Play pour toute nouvelle appli depuis le 31/08/2026
         // ⚠️ À augmenter à CHAQUE mise à jour (versionCode +1, versionName au choix)
-        versionCode = 30
-        versionName = "1.11.10"
+        versionCode = 31
+        versionName = "1.12.0"
     }
 
     // Clé de signature fixe : indispensable pour installer une mise à jour
@@ -60,4 +60,6 @@ dependencies {
     implementation("androidx.media3:media3-session:1.4.1")
     // OkHttp : requêtes web (NAS en WebDAV, API Claude, téléchargement des couvertures)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Mises à jour depuis le Play Store, directement dans l'appli (API « In-App Updates » de Google)
+    implementation("com.google.android.play:app-update:2.1.0")
 }

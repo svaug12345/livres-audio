@@ -14,6 +14,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private val fields = mutableMapOf<String, EditText>()
 
+    /** Écran de mise à jour du Play Store (il revient ici quand il se ferme). */
+    private val playUpdate = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         content = Ui.screen(this, "Réglages")
@@ -44,10 +49,73 @@ class SettingsActivity : AppCompatActivity() {
             text = "Tester la connexion au NAS"
             setOnClickListener { testNas() }
         })
+        // ----- Mises à jour -----
+        Ui.section(this, content, "Mises à jour")
+        hint("Version installée : ${BuildConfig.VERSION_NAME}" +
+            if (Updates.fromPlayStore(this)) " (Play Store)" else " (APK GitHub)")
+        content.addView(Button(this).apply {
+            text = "🔄 Vérifier les mises à jour"
+            setOnClickListener { checkUpdates() }
+        })
+
         content.addView(Button(this).apply {
             text = "Enregistrer"
             setOnClickListener { saveAll(); finish() }
         })
+    }
+
+    /**
+     * Installée par le Play Store : on demande à Google Play s'il a une version plus récente,
+     * et si oui on ouvre son écran de mise à jour.
+     * Installée avec l'APK : on compare avec la dernière version publiée sur GitHub.
+     */
+    private fun checkUpdates() {
+        if (Updates.fromPlayStore(this)) {
+            val manager = com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(this)
+            manager.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    val type = com.google.android.play.core.install.model.AppUpdateType.IMMEDIATE
+                    if (info.updateAvailability() == com.google.android.play.core.install.model.UpdateAvailability.UPDATE_AVAILABLE &&
+                        info.isUpdateTypeAllowed(type)
+                    ) {
+                        manager.startUpdateFlowForResult(
+                            info, playUpdate,
+                            com.google.android.play.core.appupdate.AppUpdateOptions.newBuilder(type).build(),
+                        )
+                    } else {
+                        message("À jour", "Tu as la dernière version disponible sur le Play Store (${BuildConfig.VERSION_NAME}).\n\n" +
+                            "Une version tout juste publiée peut mettre quelques heures à apparaître (validation de Google).")
+                    }
+                }
+                .addOnFailureListener { message("Vérification impossible", "Google Play ne répond pas : ${it.message}") }
+            return
+        }
+        // APK GitHub
+        val wait = AlertDialog.Builder(this).setMessage("Vérification…").setCancelable(false).show()
+        Claude.async(this, { Updates.latestOnGitHub() }) { r ->
+            wait.dismiss()
+            r.onFailure { message("Vérification impossible", it.message ?: "Pas de réponse de GitHub") }
+            r.onSuccess { latest ->
+                if (Updates.compare(latest, BuildConfig.VERSION_NAME) > 0) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Mise à jour disponible")
+                        .setMessage("Version $latest disponible (tu as ${BuildConfig.VERSION_NAME}).\n\n" +
+                            "La page s'ouvre : télécharge le fichier .apk puis installe-le par-dessus, ta progression est conservée.")
+                        .setPositiveButton("Télécharger") { _, _ ->
+                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(Updates.RELEASES_URL)))
+                        }
+                        .setNegativeButton("Plus tard", null)
+                        .show()
+                } else {
+                    message("À jour", "Tu as la dernière version (${BuildConfig.VERSION_NAME}).")
+                }
+            }
+        }
+    }
+
+    private fun message(title: String, text: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show()
     }
 
     private fun field(key: String, label: String, secret: Boolean = false, multi: Boolean = false) {
