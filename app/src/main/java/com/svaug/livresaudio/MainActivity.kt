@@ -233,16 +233,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Avance / recule de "ms" ; en dépassant la fin, on passe au fichier suivant. */
+    /** Avance / recule de "ms" en traversant les chapitres : avant le début → fichier précédent, après la fin → fichier suivant. */
     private fun seekBy(ms: Long) {
         val c = controller ?: return
-        val dur = c.duration.takeIf { it != C.TIME_UNSET } ?: return
-        val target = c.currentPosition + ms
-        when {
-            target < 0 -> c.seekTo(0)
-            target > dur && c.hasNextMediaItem() -> c.seekTo(c.currentMediaItemIndex + 1, target - dur)
-            else -> c.seekTo(target.coerceAtMost(dur))
+        val bk = book
+        val current = c.currentMediaItemIndex
+
+        // Durée d'un fichier : celle donnée par le lecteur pour le fichier en cours,
+        // sinon celle connue dans la bibliothèque, sinon la durée moyenne des fichiers connus.
+        val known = bk?.tracks?.map { it.duration }?.filter { it > 0 } ?: emptyList()
+        val average = if (known.isEmpty()) 0L else known.sum() / known.size
+        fun durationOf(i: Int): Long {
+            if (i == current) c.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { return it }
+            return bk?.tracks?.getOrNull(i)?.duration?.takeIf { it > 0 } ?: average
         }
+
+        var index = current
+        var pos = c.currentPosition + ms
+
+        // Recul : si on passe sous 0, on continue dans le fichier précédent (et ainsi de suite)
+        while (pos < 0 && index > 0) {
+            val d = durationOf(index - 1)
+            if (d <= 0) { pos = 0; break }          // durée inconnue : on s'arrête au début du fichier
+            index--
+            pos += d
+        }
+        if (pos < 0) pos = 0                         // tout début du livre
+
+        // Avance : si on dépasse la fin du fichier, on continue dans le suivant
+        while (true) {
+            val d = durationOf(index)
+            if (d <= 0 || pos < d) break
+            if (index >= c.mediaItemCount - 1) { pos = d; break }   // fin du livre
+            pos -= d
+            index++
+        }
+
+        if (index == current) c.seekTo(pos) else c.seekTo(index, pos)
+    }
     }
 
     /** Appui sur le nom du fichier : liste des fichiers du livre. */
