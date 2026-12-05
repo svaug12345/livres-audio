@@ -271,7 +271,6 @@ class MainActivity : AppCompatActivity() {
 
         if (index == current) c.seekTo(pos) else c.seekTo(index, pos)
     }
-    }
 
     /** Appui sur le nom du fichier : liste des fichiers du livre. */
     private fun showTrackList() {
