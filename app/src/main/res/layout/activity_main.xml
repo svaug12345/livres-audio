@@ -51,6 +51,13 @@
                 android:textColor="@color/accent"
                 android:textSize="15sp" />
 
+            <!-- Résumé IA : appui = résumé de ce que j'ai écouté, appui long = dernier chapitre -->
+            <ImageButton
+                android:id="@+id/btnSummary"
+                style="@style/TopIcon"
+                android:contentDescription="Résumé par l'IA"
+                android:src="@drawable/ic_ai_summary" />
+
             <!-- Marque-page : appui = en poser un ici, appui long = liste des marque-pages -->
             <ImageButton
                 android:id="@+id/btnBookmark"

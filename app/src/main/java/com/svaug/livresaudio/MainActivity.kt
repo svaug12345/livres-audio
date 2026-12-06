@@ -201,6 +201,11 @@ class MainActivity : AppCompatActivity() {
         // Marque-page : appui = en poser un à l'endroit actuel, appui long = la liste
         b.btnBookmark.setOnClickListener { addBookmark() }
         b.btnBookmark.setOnLongClickListener { showBookmarks(); true }
+        // Résumé IA, même logique que le marque-page :
+        // appui = résumé de tout ce qui a été écouté, appui long = résumé du dernier chapitre.
+        // (Si un résumé est déjà enregistré, summary() l'affiche tout de suite sans rappeler l'IA.)
+        b.btnSummary.setOnClickListener { summaryHere(whole = true) }
+        b.btnSummary.setOnLongClickListener { summaryHere(whole = false); true }
         b.btnMore.setOnClickListener { showMoreMenu() }
         b.btnBoost.setOnClickListener {
             // Palier suivant ; le service l'applique dans la seconde
@@ -479,6 +484,7 @@ class MainActivity : AppCompatActivity() {
                         "Version ${BuildConfig.VERSION_NAME}\n\n" +
                             "• Un dossier = un livre, une série ou un film ; en stand-up, un fichier = un spectacle.\n" +
                             "• La lecture reprend 10 s avant l'arrêt.\n" +
+                            "• ✨ : un appui résume ce que tu as écouté, un appui long résume le dernier chapitre.\n" +
                             "• 🔖 : un appui pose un marque-page, un appui long affiche la liste.\n" +
                             "• 🔍 dans la bibliothèque : cherche un titre ou un nom de fichier.\n" +
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
@@ -493,6 +499,20 @@ class MainActivity : AppCompatActivity() {
             },
         )
         OptionsSheet.show(this, bk?.displayTitle ?: getString(R.string.app_name), groups)
+    }
+
+    /**
+     * Bouton ✨ du haut de l'écran : résumé à la position de lecture actuelle.
+     * On lit l'endroit où on en est (fichier + position) dans le lecteur, puis on
+     * réutilise summary(), la même fonction que les entrées du menu ⋮ → IA.
+     */
+    private fun summaryHere(whole: Boolean) {
+        val bk = book ?: run {
+            android.widget.Toast.makeText(this, "Ouvre d'abord un livre.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val c = controller
+        summary(bk, c?.currentMediaItemIndex ?: 0, c?.currentPosition ?: 0L, whole)
     }
 
     /** Résumé par l'IA : de tout ce qui a été écouté, ou du dernier chapitre. */
