@@ -472,6 +472,9 @@ class MainActivity : AppCompatActivity() {
         groups += "Appli" to listOf(
             Opt("📊  Statistiques") { startActivity(Intent(this, StatsActivity::class.java)) },
             Opt("⚙️  Réglages (IA, NAS)") { startActivity(Intent(this, SettingsActivity::class.java)) },
+            Opt("🔄  Vérifier les mises à jour") {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_CHECK_UPDATES, true))
+            },
             Opt("ℹ️  À propos") {
                 AlertDialog.Builder(this)
                     .setTitle(getString(R.string.app_name))

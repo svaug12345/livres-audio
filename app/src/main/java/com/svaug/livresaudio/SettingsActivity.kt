@@ -11,6 +11,11 @@ import androidx.appcompat.app.AppCompatActivity
 /** Réglages : clé API de l'IA (Anthropic) et accès au NAS (WebDAV). Enregistrés sur le téléphone uniquement. */
 class SettingsActivity : AppCompatActivity() {
 
+    companion object {
+        /** true = lancer tout de suite la vérification des mises à jour (depuis le menu ⋮ du lecteur). */
+        const val EXTRA_CHECK_UPDATES = "check_updates"
+    }
+
     private lateinit var content: LinearLayout
     private val fields = mutableMapOf<String, EditText>()
 
@@ -62,6 +67,7 @@ class SettingsActivity : AppCompatActivity() {
             text = "Enregistrer"
             setOnClickListener { saveAll(); finish() }
         })
+        if (intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)) checkUpdates()
     }
 
     /**
