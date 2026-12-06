@@ -472,9 +472,6 @@ class MainActivity : AppCompatActivity() {
         groups += "Appli" to listOf(
             Opt("📊  Statistiques") { startActivity(Intent(this, StatsActivity::class.java)) },
             Opt("⚙️  Réglages (IA, NAS)") { startActivity(Intent(this, SettingsActivity::class.java)) },
-            Opt("🔄  Vérifier les mises à jour") {
-                startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_CHECK_UPDATES, true))
-            },
             Opt("ℹ️  À propos") {
                 AlertDialog.Builder(this)
                     .setTitle(getString(R.string.app_name))
@@ -487,6 +484,11 @@ class MainActivity : AppCompatActivity() {
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
                     )
                     .setPositiveButton("OK", null)
+                    // Vérification des mises à jour (Play Store ou GitHub), faite par l'écran Réglages
+                    .setNeutralButton("🔄 Mises à jour") { _, _ ->
+                        startActivity(Intent(this, SettingsActivity::class.java)
+                            .putExtra(SettingsActivity.EXTRA_CHECK_UPDATES, true))
+                    }
                     .show()
             },
         )

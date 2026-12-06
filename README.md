@@ -25,6 +25,9 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.12.2
+- La vérification des mises à jour se lance depuis ⋮ → À propos (bouton « Mises à jour ») plutôt que depuis le menu
+
 ## Nouveautés v1.12.1
 - « Vérifier les mises à jour » aussi dans le menu ⋮ du lecteur (groupe Appli)
 
