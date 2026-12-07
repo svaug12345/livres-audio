@@ -43,6 +43,24 @@ Sans publicité, sans compte, sans suivi. Tes fichiers restent sur ton télépho
 ## Catégorie
 Applications → Livres et références (ou Musique et audio)
 
+## Retours des testeurs (test fermé → accès à la production)
+Texte pour la question de la Play Console « Quelles modifications avez-vous apportées suite aux commentaires des testeurs ? ».
+Préparé le 7 déc. 2026 à partir de l'historique Git : v1.9.5 (première version sur Google Play, 29 nov. 2026) → v1.13.0, soit 15 mises à jour.
+À compléter à chaque nouvelle version (voir `git log` et les « Nouveautés » du README).
+
+### Version complète
+Les retours des testeurs pendant le test fermé ont conduit à 15 mises à jour (v1.9.5 → v1.13.0) :
+- Navigation dans le livre : ajout de marque-pages (appui pour poser, appui long pour la liste), affichés en pourcentage du livre avec le minutage. Les boutons ±10 s et ±1 min passent maintenant d'un chapitre à l'autre.
+- Bibliothèque : ajout d'une recherche. Changer de livre ne relance plus la lecture toute seule.
+- Minuteur de sommeil : 30 minutes par défaut, et l'appli retient le dernier choix, y compris « fin du fichier ».
+- Résumés par IA : ils portent sur le passage écouté juste avant l'arrêt, sont rédigés en paragraphes avec une partie « À retenir », et indiquent où on en est dans le livre en pourcentage. Un bouton de résumé est accessible directement à côté du marque-page.
+- Personnages par IA : la liste ne contient plus de doublons.
+- Fiabilité : une animation montre que l'IA travaille, et l'appli réessaie automatiquement si la connexion coupe.
+- Mises à jour : on peut vérifier s'il existe une nouvelle version depuis les Réglages, le menu et l'écran À propos.
+
+### Version courte
+Les retours des testeurs ont mené à 15 mises à jour : marque-pages, recherche dans la bibliothèque, minuteur de sommeil qui retient le dernier choix, boutons ±10 s qui passent d'un chapitre à l'autre, résumés IA plus pertinents (centrés sur le dernier passage écouté, avec la progression en %), personnages sans doublons, reprise automatique si la connexion coupe, et vérification des mises à jour dans l'appli.
+
 ## Coordonnées
 E-mail de contact : (ton adresse, obligatoire et visible publiquement — une adresse @baiji.fr est possible)
 Site web : https://baiji.fr
