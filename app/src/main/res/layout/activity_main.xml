@@ -36,20 +36,45 @@
                 android:contentDescription="Bibliothèque"
                 android:src="@drawable/ic_menu" />
 
-            <ImageButton
-                android:id="@+id/btnTimer"
-                style="@style/TopIcon"
-                android:contentDescription="Minuteur de sommeil"
-                android:src="@drawable/ic_sleep" />
+            <!-- Minuteur de sommeil : UN SEUL des deux est visible à la fois
+                 - minuteur arrêté → la lune (btnTimer)
+                 - minuteur réglé → le temps restant seul, à la place de la lune (txtTimer)
+                 Le code (updateTimerLabel) bascule la visibilité. -->
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="48dp">
 
-            <!-- Temps restant du minuteur (vide si inactif) -->
-            <TextView
-                android:id="@+id/txtTimer"
+                <ImageButton
+                    android:id="@+id/btnTimer"
+                    style="@style/TopIcon"
+                    android:layout_gravity="center"
+                    android:contentDescription="Minuteur de sommeil"
+                    android:src="@drawable/ic_sleep" />
+
+                <!-- Temps restant : une seule ligne, cliquable (ouvre le minuteur comme la lune) -->
+                <TextView
+                    android:id="@+id/txtTimer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="Minuteur de sommeil"
+                    android:gravity="center"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:singleLine="true"
+                    android:textColor="@color/accent"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <!-- Espace élastique : pousse les autres boutons vers la droite (rôle qu'avait le texte) -->
+            <Space
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="@color/accent"
-                android:textSize="15sp" />
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <!-- Résumé IA : appui = résumé de ce que j'ai écouté, appui long = dernier chapitre -->
             <ImageButton

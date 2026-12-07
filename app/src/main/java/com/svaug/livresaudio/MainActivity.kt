@@ -198,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         b.txtTrack.setOnClickListener { showTrackList() }
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
+        b.txtTimer.setOnClickListener { showTimerDialog() } // le temps remplace la lune quand le minuteur tourne
         // Marque-page : appui = en poser un à l'endroit actuel, appui long = la liste
         b.btnBookmark.setOnClickListener { addBookmark() }
         b.btnBookmark.setOnLongClickListener { showBookmarks(); true }
@@ -612,15 +613,21 @@ class MainActivity : AppCompatActivity() {
         b.txtRemaining.text = "-" + formatTime(dur - pos)
     }
 
+    /**
+     * Minuteur de sommeil : soit la lune (minuteur arrêté), soit le temps restant à sa place.
+     * Jamais les deux : la barre du haut est trop étroite pour les mettre côte à côte.
+     */
     private fun updateTimerLabel() {
-        b.txtTimer.text = when {
-            SleepTimer.endAt > 0 -> formatTime(SleepTimer.remainingMs())
-            SleepTimer.endOfTrack -> "fin fichier"
-            SleepTimer.armedMinutes > 0 -> "${SleepTimer.armedMinutes} min"
+        val label = when {
+            SleepTimer.endAt > 0 -> formatTime(SleepTimer.remainingMs())   // décompte : « 29:59 »
+            SleepTimer.endOfTrack -> "fin"                                  // s'arrête à la fin du fichier
+            SleepTimer.armedMinutes > 0 -> "${SleepTimer.armedMinutes} min" // réglé, démarre avec la lecture
             else -> ""
         }
-        val active = SleepTimer.endAt > 0 || SleepTimer.endOfTrack || SleepTimer.armedMinutes > 0
-        b.btnTimer.setColorFilter(ContextCompat.getColor(this, if (active) R.color.accent else R.color.text))
+        val active = label.isNotEmpty()
+        b.txtTimer.text = label
+        b.txtTimer.visibility = if (active) View.VISIBLE else View.GONE
+        b.btnTimer.visibility = if (active) View.GONE else View.VISIBLE
     }
 
     /** Bouton sur-volume : teal + "+6" / "+12" quand il est actif. */
