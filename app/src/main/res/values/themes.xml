@@ -26,4 +26,12 @@
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
         <item name="tint">@color/text</item>
     </style>
+
+    <!-- Espace élastique entre deux boutons de la barre du haut : tous les espaces ont le même
+         poids, donc les boutons se répartissent régulièrement sur toute la largeur -->
+    <style name="TopGap">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_weight">1</item>
+    </style>
 </resources>

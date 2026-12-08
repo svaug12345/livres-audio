@@ -22,7 +22,8 @@
         android:orientation="vertical"
         android:paddingBottom="6dp">
 
-        <!-- Barre du haut : bibliothèque, minuteur, sur-volume, vitesse, menu -->
+        <!-- Barre du haut : bibliothèque, minuteur, résumé IA, marque-page, sur-volume, vitesse, menu.
+             Des espaces élastiques (TopGap) entre chaque bouton les répartissent à égale distance. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
@@ -35,6 +36,8 @@
                 style="@style/TopIcon"
                 android:contentDescription="Bibliothèque"
                 android:src="@drawable/ic_menu" />
+
+            <Space style="@style/TopGap" />
 
             <!-- Minuteur de sommeil : UN SEUL des deux est visible à la fois
                  - minuteur arrêté → la lune (btnTimer)
@@ -70,11 +73,8 @@
                     android:visibility="gone" />
             </FrameLayout>
 
-            <!-- Espace élastique : pousse les autres boutons vers la droite (rôle qu'avait le texte) -->
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+
+            <Space style="@style/TopGap" />
 
             <!-- Résumé IA : appui = résumé de ce que j'ai écouté, appui long = dernier chapitre -->
             <ImageButton
@@ -83,12 +83,16 @@
                 android:contentDescription="Résumé par l'IA"
                 android:src="@drawable/ic_ai_summary" />
 
+            <Space style="@style/TopGap" />
+
             <!-- Marque-page : appui = en poser un ici, appui long = liste des marque-pages -->
             <ImageButton
                 android:id="@+id/btnBookmark"
                 style="@style/TopIcon"
                 android:contentDescription="Marque-page"
                 android:src="@drawable/ic_bookmark" />
+
+            <Space style="@style/TopGap" />
 
             <!-- Sur-volume : un appui = palier suivant (normal → +6 dB → +12 dB) -->
             <LinearLayout
@@ -119,6 +123,8 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <Space style="@style/TopGap" />
+
             <TextView
                 android:id="@+id/btnSpeed"
                 android:layout_width="wrap_content"
@@ -130,6 +136,8 @@
                 android:textColor="@color/text"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <Space style="@style/TopGap" />
 
             <ImageButton
                 android:id="@+id/btnMore"
