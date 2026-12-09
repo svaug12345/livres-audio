@@ -95,43 +95,9 @@ object BookActions {
      * - « ↻ Actualiser » si refresh est fourni (redemande à l'IA).
      * speakNow = lecture immédiate (question dictée : on reste "mains libres").
      */
-    fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null) {
-        // Texte dans une vraie zone qui défile (au lieu de setMessage) : les longues réponses
-        // de l'IA (résumés) restent lisibles en entier, avec une barre de défilement visible
-        // et un fondu en bas qui montre qu'il y a une suite.
-        val tv = android.widget.TextView(a).apply {
-            this.text = text
-            textSize = 17f
-            setLineSpacing(0f, 1.15f)                       // un peu d'air entre les lignes
-            setTextColor(androidx.core.content.ContextCompat.getColor(a, R.color.text))
-            setTextIsSelectable(true)                       // on peut copier un passage
-            val p = Ui.dp(a, 24)
-            setPadding(p, Ui.dp(a, 8), p, Ui.dp(a, 16))
-        }
-        val scroll = android.widget.ScrollView(a).apply {
-            isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false                // barre toujours visible
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(Ui.dp(a, 32))
-            addView(tv)
-        }
-        val b = AlertDialog.Builder(a)
-            .setTitle(title)
-            .setView(scroll)
-            .setPositiveButton("OK", null)
-            .setNeutralButton("🔊 Écouter", null)          // comportement défini plus bas
-            .setOnDismissListener { Voice.stop(a) }         // fermer = arrêter la voix
-        if (refresh != null) b.setNegativeButton("↻ Actualiser") { _, _ -> refresh() }
-        val dlg = b.create()
-        dlg.setOnShowListener {
-            val btn = dlg.getButton(AlertDialog.BUTTON_NEUTRAL)
-            fun label() { btn.text = if (Voice.speaking) "⏹ Arrêter" else "🔊 Écouter" }
-            fun play() { Voice.speak(a, text) { label() }; label() }
-            btn.setOnClickListener { if (Voice.speaking) Voice.stop(a) else play(); label() }
-            if (speakNow) play()
-        }
-        dlg.show()
-    }
+    fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null) =
+        // Panneau moderne qui monte du bas : parties titrées, puces, encadré « À retenir »… (voir AiTextSheet.kt)
+        AiTextSheet.show(a, title, text, speakNow, refresh)
 
     /**
      * Demande à l'IA (petite fenêtre d'attente), puis affiche la réponse.
