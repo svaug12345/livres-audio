@@ -8,7 +8,11 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
-/** Réglages : clé API de l'IA (Anthropic) et accès au NAS (WebDAV). Enregistrés sur le téléphone uniquement. */
+/**
+ * Réglages : clé API de l'IA (Anthropic), voix, accès au NAS (WebDAV), mises à jour.
+ * Présentés en cartes repliables (fermées par défaut, avec un résumé de l'état).
+ * Tout est enregistré sur le téléphone uniquement.
+ */
 class SettingsActivity : AppCompatActivity() {
 
     companion object {
@@ -24,50 +28,174 @@ class SettingsActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
     ) { }
 
+    /** Fonctions qui remettent à jour la petite ligne de résumé de chaque carte (appelées à chaque saisie). */
+    private val summaries = mutableListOf<() -> Unit>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         content = Ui.screen(this, "Réglages")
 
-        Ui.section(this, content, "IA (résumés, personnages, recommandations)")
-        field(Store.CLAUDE_KEY, "Clé API Anthropic (sk-ant-…)", secret = true)
-        field(Store.CLAUDE_MODEL, "Modèle (vide = ${Store.DEFAULT_MODEL})")
-        hint("La clé se crée sur console.anthropic.com → API Keys. Elle reste sur ce téléphone.")
+        // Chaque rubrique est une carte repliée par défaut : on voit son titre et un résumé
+        // de l'état (ex. « Clé enregistrée ✓ »), un appui l'ouvre pour modifier.
 
-        voiceSection()
+        // ----- IA -----
+        card("✨", "Intelligence artificielle", {
+            val key = Store.str(this, Store.CLAUDE_KEY).isNotBlank()
+            if (key) "Clé enregistrée ✓ · ${Store.str(this, Store.CLAUDE_MODEL).ifBlank { Store.DEFAULT_MODEL }}"
+            else "Pas de clé : résumés et personnages désactivés"
+        }) { body ->
+            field(body, Store.CLAUDE_KEY, "Clé API Anthropic (sk-ant-…)", secret = true)
+            field(body, Store.CLAUDE_MODEL, "Modèle", helper = "Vide = ${Store.DEFAULT_MODEL}")
+            hint(body, "💡 La clé se crée sur console.anthropic.com → API Keys. Elle reste sur ce téléphone.")
+        }
 
-        Ui.section(this, content, "NAS (WebDAV)")
-        field(Store.NAS_URL, "Adresse, ex. http://192.168.1.161:5005")
-        field(Store.NAS_USER, "Utilisateur")
-        field(Store.NAS_PASS, "Mot de passe", secret = true)
-        field(Store.NAS_ROOTS, "Dossier de départ pour parcourir (facultatif), ex. /Naslouseb", multi = true)
-        hint("Sur le NAS : Centre de paquets → « WebDAV Server » → activer HTTP (port 5005). " +
-            "Ensuite, choisis tes livres dossier par dossier : chaque dossier ajouté (avec ses sous-dossiers) arrive dans « À trier ».")
-        content.addView(Button(this).apply {
-            text = "📂 Choisir des dossiers sur le NAS"
-            setOnClickListener {
+        // ----- Voix -----
+        card("🔊", "Voix de l'IA", {
+            if (Store.str(this, Store.VOICE_ENGINE) == "chirp")
+                "Google · ${Store.str(this, Store.CHIRP_VOICE).ifBlank { "Charon" }}"
+            else "Voix du téléphone"
+        }) { body -> voiceSection(body) }
+
+        // ----- NAS -----
+        card("🗄", "NAS (WebDAV)", {
+            val url = Store.str(this, Store.NAS_URL)
+            if (url.isBlank()) "Non configuré"
+            else "Configuré · " + (runCatching { android.net.Uri.parse(url).host }.getOrNull() ?: url)
+        }) { body ->
+            field(body, Store.NAS_URL, "Adresse", helper = "ex. http://192.168.1.161:5005")
+            field(body, Store.NAS_USER, "Utilisateur")
+            field(body, Store.NAS_PASS, "Mot de passe", secret = true)
+            field(body, Store.NAS_ROOTS, "Dossier de départ (facultatif)", helper = "ex. /Naslouseb", multi = true)
+            hint(body, "💡 Sur le NAS : Centre de paquets → « WebDAV Server » → activer HTTP (port 5005). " +
+                "Ensuite, choisis tes livres dossier par dossier : chaque dossier ajouté (avec ses sous-dossiers) arrive dans « À trier ».")
+            body.addView(button("📂  Choisir des dossiers sur le NAS", filled = true) {
                 saveAll()
                 startActivity(android.content.Intent(this@SettingsActivity, NasBrowserActivity::class.java))
-            }
-        })
+            })
+            body.addView(button("Tester la connexion") { testNas() })
+        }
 
-        content.addView(Button(this).apply {
-            text = "Tester la connexion au NAS"
-            setOnClickListener { testNas() }
-        })
         // ----- Mises à jour -----
-        Ui.section(this, content, "Mises à jour")
-        hint("Version installée : ${BuildConfig.VERSION_NAME}" +
-            if (Updates.fromPlayStore(this)) " (Play Store)" else " (APK GitHub)")
-        content.addView(Button(this).apply {
-            text = "🔄 Vérifier les mises à jour"
-            setOnClickListener { checkUpdates() }
+        val source = if (Updates.fromPlayStore(this)) "Play Store" else "APK GitHub"
+        card("🔄", "Mises à jour", { "Version ${BuildConfig.VERSION_NAME} · $source" }) { body ->
+            body.addView(button("Vérifier les mises à jour", filled = true) { checkUpdates() })
+        }
+
+        // ----- Bas de page : Enregistrer + version -----
+        content.addView(button("Enregistrer", filled = true) { saveAll(); finish() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this@SettingsActivity, 12)
+        })
+        content.addView(Ui.text(this, "Livres audio · v${BuildConfig.VERSION_NAME}\nEnregistré automatiquement en quittant", 12, R.color.muted).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, Ui.dp(this@SettingsActivity, 12), 0, 0)
         })
 
-        content.addView(Button(this).apply {
-            text = "Enregistrer"
-            setOnClickListener { saveAll(); finish() }
-        })
         if (intent.getBooleanExtra(EXTRA_CHECK_UPDATES, false)) checkUpdates()
+    }
+
+    /**
+     * Carte repliable :
+     *   [ pastille icône ]  Titre                     ⌄
+     *                       résumé de l'état
+     *   (corps caché, montré avec une petite animation quand on appuie sur l'en-tête)
+     * [summary] calcule la ligne de résumé ; [fill] remplit le corps de la carte.
+     */
+    private fun card(icon: String, title: String, summary: () -> String, fill: (LinearLayout) -> Unit) {
+        val dp = { v: Int -> Ui.dp(this, v) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(color(R.color.surface))
+                setStroke(dp(1), color(R.color.track))
+            }
+            clipToOutline = true      // l'effet d'appui reste dans les coins arrondis
+        }
+
+        // En-tête cliquable
+        val badge = android.widget.TextView(this).apply {
+            text = icon
+            textSize = 18f
+            gravity = android.view.Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(color(R.color.tealSoft))
+            }
+        }
+        val titleView = Ui.text(this, title, 17, R.color.text).apply {
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+        val summaryView = Ui.text(this, summary(), 13, R.color.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(titleView)
+            addView(summaryView)
+        }
+        val chevron = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron)
+            setColorFilter(color(R.color.muted))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(12), dp(14))
+            // effet d'appui (ondulation) standard d'Android
+            val tv = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            setBackgroundResource(tv.resourceId)
+            addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+            addView(chevron, LinearLayout.LayoutParams(dp(24), dp(24)))
+        }
+
+        // Corps : replié (GONE) par défaut
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(16))
+            visibility = android.view.View.GONE
+        }
+        fill(body)
+
+        header.setOnClickListener {
+            val open = body.visibility != android.view.View.VISIBLE
+            // Animation automatique du changement de taille de la carte
+            android.transition.TransitionManager.beginDelayedTransition(content,
+                android.transition.AutoTransition().setDuration(220))
+            body.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
+            chevron.animate().rotation(if (open) 180f else 0f).setDuration(220).start()
+            if (!open) currentFocus?.clearFocus()
+        }
+
+        card.addView(header)
+        card.addView(body)
+        content.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(12) })
+        summaries += { summaryView.text = summary() }
+    }
+
+    /** Recalcule tous les résumés (après chaque saisie, on enregistre puis on met à jour). */
+    private fun refreshSummaries() { saveAll(); summaries.forEach { it() } }
+
+    private fun color(id: Int) = androidx.core.content.ContextCompat.getColor(this, id)
+
+    /** Bouton arrondi : plein (teal) pour l'action principale, sinon contour discret. */
+    private fun button(label: String, filled: Boolean = false, onClick: () -> Unit): Button {
+        val btn = if (filled) com.google.android.material.button.MaterialButton(this)
+        else com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        return btn.apply {
+            text = label
+            isAllCaps = false                     // plus moderne que TOUT EN MAJUSCULES
+            textSize = 15f
+            cornerRadius = Ui.dp(this@SettingsActivity, 14)
+            minHeight = Ui.dp(this@SettingsActivity, 52)
+            if (!filled) {
+                setTextColor(color(R.color.accent))
+                strokeColor = android.content.res.ColorStateList.valueOf(color(R.color.track))
+            }
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = Ui.dp(this@SettingsActivity, 8) }
+        }
     }
 
     /**
@@ -124,66 +252,132 @@ class SettingsActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show()
     }
 
-    private fun field(key: String, label: String, secret: Boolean = false, multi: Boolean = false) {
-        val e = EditText(this).apply {
+    /**
+     * Champ de saisie "Material" : cadre arrondi, libellé qui remonte quand on tape,
+     * petit œil pour afficher/cacher les clés et mots de passe, aide sous le champ.
+     */
+    private fun field(parent: LinearLayout, key: String, label: String, helper: String? = null,
+                      secret: Boolean = false, multi: Boolean = false) {
+        val box = com.google.android.material.textfield.TextInputLayout(this, null,
+            com.google.android.material.R.attr.textInputOutlinedStyle).apply {
             hint = label
+            helper?.let { helperText = it }
+            val r = Ui.dp(this@SettingsActivity, 14).toFloat()
+            setBoxCornerRadii(r, r, r, r)
+            boxStrokeColor = color(R.color.accent)
+            if (secret) endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        }
+        val e = com.google.android.material.textfield.TextInputEditText(box.context).apply {
             setText(Store.str(this@SettingsActivity, key))
             inputType = when {
                 secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 multi -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             }
-            if (multi) minLines = 2
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) = refreshSummaries()
+            })
         }
+        box.addView(e)
         fields[key] = e
-        content.addView(e)
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = Ui.dp(this@SettingsActivity, 10) })
     }
 
-    /** Voix de l'IA : moteur du téléphone ou Google Chirp 3 HD, choix de la voix, test. */
-    private fun voiceSection() {
-        Ui.section(this, content, "Voix de l'IA (réponses lues à voix haute)")
-        val group = android.widget.RadioGroup(this)
-        val phone = android.widget.RadioButton(this).apply { text = "Voix du téléphone (gratuite, sans internet)"; id = 1 }
-        val chirp = android.widget.RadioButton(this).apply { text = "Voix Google : Chirp 3 HD / Gemini (plus naturelle)"; id = 2 }
-        group.addView(phone)
-        group.addView(chirp)
-        group.check(if (Store.str(this, Store.VOICE_ENGINE) == "chirp") 2 else 1)
-        group.setOnCheckedChangeListener { _, checked ->
-            Store.setStr(this, Store.VOICE_ENGINE, if (checked == 2) "chirp" else "android")
+    /**
+     * Voix de l'IA : sélecteur à deux segments « Téléphone | Google ».
+     * Les réglages Google (clé, choix de la voix) n'apparaissent que si Google est choisi.
+     */
+    private fun voiceSection(body: LinearLayout) {
+        val dp = { v: Int -> Ui.dp(this, v) }
+        val group = com.google.android.material.button.MaterialButtonToggleGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
         }
-        content.addView(group)
+        fun segment(id: Int, label: String) = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            this.id = id
+            text = label
+            isAllCaps = false
+            isCheckable = true
+            // fond teal doux quand le segment est choisi, transparent sinon
+            backgroundTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(color(R.color.tealSoft), android.graphics.Color.TRANSPARENT))
+            setTextColor(color(R.color.text))
+            strokeColor = android.content.res.ColorStateList.valueOf(color(R.color.track))
+        }
+        group.addView(segment(1, "📱  Téléphone"), LinearLayout.LayoutParams(0, dp(52), 1f))
+        group.addView(segment(2, "✨  Google HD"), LinearLayout.LayoutParams(0, dp(52), 1f))
+        body.addView(group, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(4) })
 
-        field(Store.CHIRP_KEY, "Clé API Google (Cloud ou AI Studio)", secret = true)
+        val modeHint = Ui.text(this, "", 13, R.color.muted).apply { setPadding(0, dp(8), 0, 0) }
+        body.addView(modeHint)
 
-        // Liste des voix Chirp françaises (H = homme, F = femme)
+        // Bloc Google (caché si on choisit la voix du téléphone)
+        val google = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(google)
+        field(google, Store.CHIRP_KEY, "Clé API Google (Cloud ou AI Studio)", secret = true)
+
+        // Liste déroulante des voix Chirp françaises (H = homme, F = femme), dans un champ arrondi
         val names = Voice.CHIRP_VOICES
-        val spinner = android.widget.Spinner(this)
-        spinner.adapter = android.widget.ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item,
-            names.map { "$it (${if (it in Voice.FEMALE) "F" else "H"})" },
-        )
-        spinner.setSelection(names.indexOf(Store.str(this, Store.CHIRP_VOICE).ifBlank { "Charon" }).coerceAtLeast(0))
-        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) =
-                Store.setStr(this@SettingsActivity, Store.CHIRP_VOICE, names[pos])
-            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        val labels = names.map { "$it (${if (it in Voice.FEMALE) "F" else "H"})" }
+        val voiceBox = com.google.android.material.textfield.TextInputLayout(this, null,
+            com.google.android.material.R.attr.textInputOutlinedExposedDropdownMenuStyle).apply {
+            hint = "Voix"
+            val r = dp(14).toFloat()
+            setBoxCornerRadii(r, r, r, r)
+            boxStrokeColor = color(R.color.accent)
         }
-        content.addView(Ui.text(this, "Voix Chirp :", 14, R.color.muted))
-        content.addView(spinner)
-        hint("Deux sortes de clés marchent : clé Google Cloud (API « Cloud Text-to-Speech » activée) → voix Chirp 3 HD ; " +
+        val voiceList = com.google.android.material.textfield.MaterialAutoCompleteTextView(voiceBox.context).apply {
+            inputType = InputType.TYPE_NULL      // on choisit dans la liste, pas de clavier
+            setSimpleItems(labels.toTypedArray())
+            val cur = names.indexOf(Store.str(this@SettingsActivity, Store.CHIRP_VOICE).ifBlank { "Charon" }).coerceAtLeast(0)
+            setText(labels[cur], false)
+            setOnItemClickListener { _, _, pos, _ ->
+                Store.setStr(this@SettingsActivity, Store.CHIRP_VOICE, names[pos])
+                refreshSummaries()
+            }
+        }
+        voiceBox.addView(voiceList)
+        google.addView(voiceBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(10) })
+        hint(google, "💡 Deux sortes de clés marchent : clé Google Cloud (API « Cloud Text-to-Speech » activée) → voix Chirp 3 HD ; " +
             "ou clé Google AI Studio (aistudio.google.com → Get API key) → voix Gemini, mêmes timbres. " +
             "L'appli trouve toute seule laquelle utiliser. En cas de souci : voix du téléphone.")
-        content.addView(Button(this).apply {
-            text = "🔊 Tester la voix"
-            setOnClickListener {
-                saveAll()
-                Store.setStr(this@SettingsActivity, Store.GOOGLE_TTS_MODE, "")   // nouvelle clé : on re-teste Chirp d'abord
-                Voice.speak(this@SettingsActivity, "Bonjour ! Voici la voix qui lira les réponses de l'IA.")
-            }
+
+        body.addView(button("🔊  Tester la voix") {
+            saveAll()
+            Store.setStr(this@SettingsActivity, Store.GOOGLE_TTS_MODE, "")   // nouvelle clé : on re-teste Chirp d'abord
+            Voice.speak(this@SettingsActivity, "Bonjour ! Voici la voix qui lira les réponses de l'IA.")
         })
+
+        // Affiche / cache le bloc Google selon le segment choisi
+        fun apply(chirp: Boolean) {
+            google.visibility = if (chirp) android.view.View.VISIBLE else android.view.View.GONE
+            modeHint.text = if (chirp) "Voix Chirp 3 HD / Gemini : plus naturelle, demande une clé Google."
+                            else "Gratuite et sans internet, avec la voix installée sur le téléphone."
+        }
+        val isChirp = Store.str(this, Store.VOICE_ENGINE) == "chirp"
+        group.check(if (isChirp) 2 else 1)
+        apply(isChirp)
+        group.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            Store.setStr(this, Store.VOICE_ENGINE, if (id == 2) "chirp" else "android")
+            android.transition.TransitionManager.beginDelayedTransition(content)
+            apply(id == 2)
+            refreshSummaries()
+        }
     }
 
-    private fun hint(s: String) = content.addView(Ui.text(this, s, 13, R.color.muted))
+    /** Petit texte d'aide gris sous les champs. */
+    private fun hint(parent: LinearLayout, s: String) = parent.addView(Ui.text(this, s, 13, R.color.muted).apply {
+        setPadding(0, Ui.dp(this@SettingsActivity, 10), 0, Ui.dp(this@SettingsActivity, 2))
+        setLineSpacing(0f, 1.15f)
+    })
 
     private fun saveAll() = fields.forEach { (k, e) -> Store.setStr(this, k, e.text.toString()) }
 
