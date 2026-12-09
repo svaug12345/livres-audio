@@ -20,7 +20,7 @@ import com.google.android.material.tabs.TabLayout
 import kotlin.math.roundToInt
 
 /**
- * Bibliothèque en onglets : Séries, Films, Stand-up, Livres, Autres (et Masqués).
+ * Bibliothèque en onglets : Séries, Livres, Films, Stand-up, Autres (et Masqués).
  * Seuls les onglets qui contiennent quelque chose sont affichés.
  * Chaque livre peut être changé de rubrique par un appui long.
  */

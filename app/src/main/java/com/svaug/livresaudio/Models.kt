@@ -15,7 +15,7 @@ data class Track(val uri: String, val name: String, val duration: Long = 0)
 
 /** Les rubriques (onglets) de la bibliothèque, dans l'ordre d'affichage. */
 enum class Category(val label: String) {
-    SERIES("Séries"), FILM("Films"), STANDUP("Stand-up"), BOOK("Livres"), OTHER("Autres")
+    SERIES("Séries"), BOOK("Livres"), FILM("Films"), STANDUP("Stand-up"), OTHER("Autres")
 }
 
 /**

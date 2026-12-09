@@ -195,7 +195,10 @@ class MainActivity : AppCompatActivity() {
         b.btnBack10.setOnClickListener { seekBy(-10_000) }
         b.btnFwd10.setOnClickListener { seekBy(10_000) }
         b.btnFwd60.setOnClickListener { seekBy(60_000) }
-        b.txtTrack.setOnClickListener { showTrackList() }
+        // Appui long sur ⏮ ou ⏭ : liste des fichiers pour sauter directement à l'un d'eux
+        // (remplace l'ancien chevron à côté du nom du fichier).
+        b.btnPrev.setOnLongClickListener { showTrackList(); true }
+        b.btnNext.setOnLongClickListener { showTrackList(); true }
         b.btnSpeed.setOnClickListener { showSpeedDialog() }
         b.btnTimer.setOnClickListener { showTimerDialog() }
         b.txtTimer.setOnClickListener { showTimerDialog() } // le temps remplace la lune quand le minuteur tourne

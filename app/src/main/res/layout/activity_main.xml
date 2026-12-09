@@ -226,7 +226,7 @@
                 android:src="@drawable/ic_play" />
         </FrameLayout>
 
-        <!-- Fichier précédent / nom du fichier (appui = liste) / fichier suivant -->
+        <!-- Fichier précédent / nom du fichier / fichier suivant (appui long sur ⏮ ou ⏭ = liste des fichiers) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -245,15 +245,11 @@
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:drawablePadding="4dp"
                 android:ellipsize="middle"
                 android:gravity="center"
                 android:singleLine="true"
                 android:textColor="@color/text"
-                android:textSize="15sp"
-                app:drawableEndCompat="@drawable/ic_expand"
-                app:drawableTint="@color/text" />
+                android:textSize="15sp" />
 
             <ImageButton
                 android:id="@+id/btnNext"
