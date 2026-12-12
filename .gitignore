@@ -3,3 +3,10 @@ build/
 local.properties
 .idea/
 *.iml
+
+# Ajouts du ménage du 12 déc. 2026 : fichiers produits par la compilation ou par le système
+.kotlin/
+*.apk
+*.aab
+.DS_Store
+Thumbs.db
