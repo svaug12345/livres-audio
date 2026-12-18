@@ -75,6 +75,9 @@ class SettingsActivity : AppCompatActivity() {
             body.addView(button("Tester la connexion") { testNas() })
         }
 
+        // ----- Livre de nuit -----
+        card("🌙", "Livre de nuit", { nightSummary() }) { body -> nightSection(body) }
+
         // ----- Mises à jour -----
         val source = if (Updates.fromPlayStore(this)) "Play Store" else "APK GitHub"
         card("🔄", "Mises à jour", { "Version ${BuildConfig.VERSION_NAME} · $source" }) { body ->
@@ -171,6 +174,79 @@ class SettingsActivity : AppCompatActivity() {
         content.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(12) })
         summaries += { summaryView.text = summary() }
+    }
+
+    // ------------------------------------------------------------------
+    // Livre de nuit (voir NightBook.kt pour le fonctionnement)
+    // ------------------------------------------------------------------
+
+    /** Ligne de résumé de la carte : « Activé · Le Hobbit · 21 h → 7 h » ou « Désactivé ». */
+    private fun nightSummary(): String {
+        if (!NightBook.enabled(this)) return "Désactivé"
+        val title = Library.find(this, NightBook.bookId(this))?.displayTitle ?: "aucun livre choisi"
+        return "Activé · $title · ${NightBook.startHour(this)} h → ${NightBook.endHour(this)} h"
+    }
+
+    /** Corps de la carte : interrupteur, choix du livre, choix des heures. */
+    private fun nightSection(body: LinearLayout) {
+        hint(body, "La nuit, quand tu relances la lecture (casque, notification, widget ou ▶ après une pause " +
+            "de plus de 5 min), c'est ce livre qui repart, pas le dernier écouté. Le matin, on revient au livre de la journée.")
+
+        // Interrupteur Activé / Désactivé
+        val toggle = androidx.appcompat.widget.SwitchCompat(this).apply {
+            text = "Activer le livre de nuit"
+            textSize = 15f
+            setTextColor(color(R.color.text))
+            isChecked = NightBook.enabled(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on ->
+                NightBook.setEnabled(this@SettingsActivity, on)
+                summaries.forEach { it() }
+            }
+        }
+        body.addView(toggle)
+
+        // Bouton « Livre : … » → liste des livres de la bibliothèque (hors masqués)
+        lateinit var bookBtn: Button
+        fun bookLabel() = "📖  Livre : " + (Library.find(this, NightBook.bookId(this))?.displayTitle ?: "à choisir")
+        bookBtn = button(bookLabel(), filled = true) {
+            Library.load(this)
+            val hidden = Store.hidden(this)
+            val books = Library.books.filter { it.id !in hidden }
+            if (books.isEmpty()) { message("Livre de nuit", "Ta bibliothèque est vide."); return@button }
+            val current = books.indexOfFirst { it.id == NightBook.bookId(this) }
+            AlertDialog.Builder(this)
+                .setTitle("Livre de nuit")
+                .setSingleChoiceItems(books.map { it.displayTitle }.toTypedArray(), current) { d, i ->
+                    NightBook.setBookId(this, books[i].id)
+                    // Choisir un livre active l'option (c'est sûrement ce qu'on veut)
+                    if (!toggle.isChecked) toggle.isChecked = true
+                    bookBtn.text = bookLabel()
+                    summaries.forEach { it() }
+                    d.dismiss()
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+        body.addView(bookBtn)
+
+        // Bouton « Heures : 21 h → 7 h » → deux petites listes (début, puis fin)
+        lateinit var hoursBtn: Button
+        fun hoursLabel() = "🕘  Heures de nuit : ${NightBook.startHour(this)} h → ${NightBook.endHour(this)} h"
+        hoursBtn = button(hoursLabel()) {
+            val hours = (0..23).map { "$it h" }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("La nuit commence à…")
+                .setSingleChoiceItems(hours, NightBook.startHour(this)) { d1, start ->
+                    d1.dismiss()
+                    AlertDialog.Builder(this).setTitle("… et finit à")
+                        .setSingleChoiceItems(hours, NightBook.endHour(this)) { d2, end ->
+                            NightBook.setHours(this, start, end)
+                            hoursBtn.text = hoursLabel()
+                            summaries.forEach { it() }
+                            d2.dismiss()
+                        }.show()
+                }.show()
+        }
+        body.addView(hoursBtn)
     }
 
     /** Recalcule tous les résumés (après chaque saisie, on enregistre puis on met à jour). */

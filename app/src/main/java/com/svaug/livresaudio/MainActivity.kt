@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     /** Retour de la bibliothèque : le livre choisi. */
     private val pickBook = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val id = r.data?.getStringExtra(LibraryActivity.EXTRA_BOOK_ID) ?: return@registerForActivityResult
+        NightBook.userChose(id)          // choix fait à la main : le livre de nuit ne le remplace pas
         val restart = r.data?.getBooleanExtra(LibraryActivity.EXTRA_RESTART, false) ?: false
         // On charge le livre SANS lancer la lecture : le son d'une autre appli n'est pas coupé
         if (controller != null) openBook(id, play = false, restart = restart)
@@ -110,8 +111,11 @@ class MainActivity : AppCompatActivity() {
         if (c.mediaItemCount > 0) {
             book = Library.find(this, Playback.bookIdOf(c.currentMediaItem))
         } else {
-            val last = Library.find(this, Store.currentBookId(this))
-            if (last != null) openBook(last.id, play = false)
+            // Rien de chargé : dernier livre écouté, ou livre de nuit si l'option le demande
+            val lastId = Store.currentBookId(this)
+            val nightId = NightBook.bookToResume(this, lastId)
+            val last = Library.find(this, nightId ?: lastId)
+            if (last != null) openBook(last.id, play = false, remember = nightId == null)
             else if (!autoOpenedLibrary) { autoOpenedLibrary = true; openLibrary() }
         }
         refreshAll()
@@ -123,14 +127,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val playerListener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = refreshAll()
+        override fun onEvents(player: Player, events: Player.Events) {
+            // Le service a pu changer de livre tout seul (option « Livre de nuit ») :
+            // l'écran suit le livre réellement chargé.
+            val id = Playback.bookIdOf(player.currentMediaItem)
+            if (id != null && id != book?.id) book = Library.find(this@MainActivity, id) ?: book
+            refreshAll()
+        }
     }
 
     // ------------------------------------------------------------------
     // Ouvrir un livre
     // ------------------------------------------------------------------
 
-    private fun openBook(id: String, play: Boolean, restart: Boolean = false) {
+    /** [remember] = false : ne pas en faire le « livre en cours » (cas du livre de nuit ouvert automatiquement). */
+    private fun openBook(id: String, play: Boolean, restart: Boolean = false, remember: Boolean = true) {
         val c = controller ?: run { pendingBookId = id; pendingRestart = restart; return }
         val bk = Library.find(this, id) ?: return
 
@@ -157,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         if (play) c.play()
 
         book = bk
-        Store.setCurrentBookId(this, bk.id)
+        if (remember) Store.setCurrentBookId(this, bk.id)
         refreshAll()
     }
 

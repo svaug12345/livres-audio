@@ -241,14 +241,35 @@ object Claude {
             Réponds UNIQUEMENT avec du JSON, sans texte autour :
             [{"nom": "…", "description": "…"}]
         """.trimIndent()
-        val text = ask(ctx, prompt, 3000)        // un peu plus de place : la liste complète revient
-        // On isole le tableau JSON, au cas où Claude ajoute quelques mots autour
-        val json = text.substring(text.indexOf('[').coerceAtLeast(0), text.lastIndexOf(']') + 1)
-        val arr = JSONArray(json)
-        val found = (0 until arr.length()).map { arr.getJSONObject(it) }
+        // Plus la liste grandit, plus la réponse est longue : avec 3000 « tokens », la réponse
+        // était coupée avant le « ] » final, d'où l'erreur « End of input at character 0 ».
+        // On laisse donc beaucoup plus de place, et on sait récupérer une réponse coupée.
+        val text = ask(ctx, prompt, 8000)
+        val arr = parseJsonArray(text)
+            ?: throw java.io.IOException("L'IA n'a pas renvoyé de liste de personnages. Réessaie dans un instant.")
+        val found = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .map { Character(it.optString("nom").trim(), it.optString("description").trim()) }
             .filter { it.name.isNotBlank() }
         return dedupe(found)
+    }
+
+    /**
+     * Extrait le tableau JSON « [ {…}, {…} ] » de la réponse de l'IA, même :
+     *  - s'il y a du texte ou des ```json autour ;
+     *  - si la réponse a été coupée en plein milieu : on garde alors tous les personnages
+     *    complets (jusqu'au dernier « } ») et on referme le tableau nous-mêmes.
+     * Renvoie null si on ne trouve rien d'exploitable.
+     */
+    private fun parseJsonArray(text: String): JSONArray? {
+        val start = text.indexOf('[')
+        if (start < 0) return null
+        val end = text.lastIndexOf(']')
+        // 1) Cas normal : le tableau est complet
+        if (end > start) runCatching { return JSONArray(text.substring(start, end + 1)) }
+        // 2) Réponse coupée : on coupe après le dernier objet complet et on ajoute « ] »
+        val lastObj = text.lastIndexOf('}')
+        if (lastObj > start) runCatching { return JSONArray(text.substring(start, lastObj + 1) + "]") }
+        return null
     }
 
     /**

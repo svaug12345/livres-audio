@@ -25,6 +25,10 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.15.0
+- **Livre de nuit** (Réglages → 🌙, désactivé par défaut) : pendant les heures de nuit (21 h → 7 h par défaut), une relance (casque, notification, widget, ▶ après plus de 5 min de pause) démarre le livre choisi au lieu du dernier écouté ; le matin, retour au livre de la journée. Un livre choisi à la main dans la bibliothèque est respecté 30 min.
+- Personnages : correction de l'erreur « End of input at character 0 » (réponse de l'IA coupée quand la liste devient longue)
+
 ## Nouveautés v1.13.0
 - Bouton ✨ en haut du lecteur, à côté du marque-page : un appui = résumé IA de ce que j'ai écouté, un appui long = résumé du dernier chapitre
 

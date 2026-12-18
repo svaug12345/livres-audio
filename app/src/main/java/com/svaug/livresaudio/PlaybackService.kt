@@ -158,7 +158,10 @@ class PlaybackService : MediaSessionService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val book = Library.find(this@PlaybackService, Store.currentBookId(this@PlaybackService))
+            val last = Store.currentBookId(this@PlaybackService)
+            // La nuit (option « Livre de nuit ») : on relance le livre de nuit plutôt que le dernier écouté
+            val id = NightBook.bookToResume(this@PlaybackService, last) ?: last
+            val book = Library.find(this@PlaybackService, id)
                 ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Aucun livre"))
             var p = Store.progress(this@PlaybackService, book.id)
             if (p.finished) p = Progress(speed = p.speed)
@@ -181,8 +184,13 @@ class PlaybackService : MediaSessionService() {
                 // Surveillance des autres applis réactivée, après 3 s pour leur laisser le temps de s'arrêter
                 othersCheckArmed = true
                 ignoreOthersUntil = SystemClock.elapsedRealtime() + 3_000
+                // Relance après une longue pause (ou premier ▶ depuis le démarrage du service) :
+                // l'option « Livre de nuit » peut changer de livre (voir NightBook).
+                val longPause = pausedAt == 0L || SystemClock.elapsedRealtime() - pausedAt > NightBook.LONG_PAUSE_MS
+                val switched = longPause && switchBookIfNeeded()
                 // Reprise après une pause : on recule de 10 s pour retrouver le fil
-                if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 2_000) {
+                // (inutile si on vient de changer de livre : il démarre déjà 10 s avant)
+                if (!switched && pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 2_000) {
                     player.seekTo((player.currentPosition - Playback.RESUME_REWIND_MS).coerceAtLeast(0))
                 }
                 pausedAt = 0
@@ -271,6 +279,28 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun currentBookId(): String? = Playback.bookIdOf(player.currentMediaItem)
+
+    /**
+     * Option « Livre de nuit » : au moment d'une relance, remplace le livre chargé par
+     * le livre de nuit (ou, le matin, par le livre de la journée). Renvoie true si on a changé.
+     * La lecture continue toute seule : « playWhenReady » reste vrai quand on change les fichiers.
+     */
+    private fun switchBookIfNeeded(): Boolean {
+        val loaded = currentBookId() ?: return false
+        val target = NightBook.bookToResume(this, loaded) ?: return false
+        val book = Library.find(this, target) ?: return false
+        save()                                          // on mémorise où on en était dans l'autre livre
+        var p = Store.progress(this, book.id)
+        if (p.finished) p = Progress(speed = p.speed)   // livre terminé : on le reprend au début
+        player.setMediaItems(
+            Playback.mediaItems(this, book),
+            p.index.coerceIn(0, book.tracks.size - 1),
+            (p.position - Playback.RESUME_REWIND_MS).coerceAtLeast(0),   // 10 s avant l'arrêt
+        )
+        player.setPlaybackSpeed(p.speed)
+        player.prepare()
+        return true
+    }
 
     private fun save() {
         val id = currentBookId() ?: return
