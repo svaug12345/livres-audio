@@ -10,4 +10,5 @@
     <color name="onAccent">#FF062022</color>    <!-- on-teal : icônes posées sur le teal -->
     <color name="tealSoft">#FF1C4245</color>    <!-- teal-soft : sélection, badges -->
     <color name="tealIcon">#FF0F7C7B</color>    <!-- teal clair : fond de l'icône d'appli -->
+    <color name="gold">#FFF2C14E</color>        <!-- doré : résumé IA à jour -->
 </resources>

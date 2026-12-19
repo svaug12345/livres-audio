@@ -95,27 +95,25 @@ object BookActions {
      * - « ↻ Actualiser » si refresh est fourni (redemande à l'IA).
      * speakNow = lecture immédiate (question dictée : on reste "mains libres").
      */
-    fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null) =
+    fun showText(a: Activity, title: String, text: String, speakNow: Boolean = false, refresh: (() -> Unit)? = null, keepOpen: Boolean = false) =
         // Panneau moderne qui monte du bas : parties titrées, puces, encadré « À retenir »… (voir AiTextSheet.kt)
-        AiTextSheet.show(a, title, text, speakNow, refresh)
+        AiTextSheet.show(a, title, text, speakNow, refresh, keepOpen)
 
     /**
      * Demande à l'IA (petite fenêtre d'attente), puis affiche la réponse.
-     * onSuccess permet de la mémoriser (résumés) ; refresh ajoute le bouton « ↻ Actualiser ».
+     * (Les résumés, eux, se préparent en arrière-plan : voir SummaryJobs.kt.)
+     * onSuccess permet de la mémoriser (pitch) ; refresh ajoute le bouton « ↻ Actualiser ».
      */
     fun askAi(
         a: Activity, waitText: String, title: String, speakNow: Boolean = false,
         onSuccess: ((String) -> Unit)? = null, refresh: (() -> Unit)? = null,
-        header: String = "",                    // ligne affichée au-dessus de la réponse (ex. « Résumé à 37 % du livre »)
         work: () -> String,
     ) {
         val wait = Ui.aiWait(a, waitText)   // fenêtre animée
         Claude.async(a, work) { r ->
             wait.dismiss()
             r.onSuccess { onSuccess?.invoke(it) }
-            // L'en-tête n'est ajouté qu'en cas de succès (pas devant un message d'erreur)
-            val text = r.map { if (header.isBlank()) it else "$header\n\n$it" }
-                .getOrElse { "Impossible : ${it.message}" }
+            val text = r.getOrElse { "Impossible : ${it.message}" }
             showText(a, title, text, speakNow && r.isSuccess, refresh)
         }
     }

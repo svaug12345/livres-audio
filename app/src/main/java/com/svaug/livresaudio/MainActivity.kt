@@ -1,6 +1,8 @@
 package com.svaug.livresaudio
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,7 +12,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.SeekBar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -22,6 +26,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.android.material.snackbar.BaseTransientBottomBar
+import com.google.android.material.snackbar.Snackbar
 import com.google.common.util.concurrent.ListenableFuture
 import com.svaug.livresaudio.databinding.ActivityMainBinding
 import java.util.Locale
@@ -96,6 +102,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         ui.removeCallbacks(tickUi)
+        SummaryJobs.listener = null      // un résumé qui finit maintenant sera annoncé au retour
+        stopSummaryPulse()
+        summaryIconState = ""            // force le redessin des étoiles au retour
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }   // le service, lui, continue
         controller = null
@@ -120,6 +129,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAll()
         ui.post(tickUi)
+        SummaryJobs.listener = { onSummaryDone(it) }   // annonce aussi un résumé fini pendant l'absence
         // Durées manquantes calculées en arrière-plan (pour le temps restant)
         Library.computeDurationsAsync(this) {
             runOnUiThread { book = Library.find(this, book?.id); updatePosition() }
@@ -218,7 +228,8 @@ class MainActivity : AppCompatActivity() {
         b.btnBookmark.setOnLongClickListener { showBookmarks(); true }
         // Résumé IA, même logique que le marque-page :
         // appui = résumé de tout ce qui a été écouté, appui long = résumé du dernier chapitre.
-        // (Si un résumé est déjà enregistré, summary() l'affiche tout de suite sans rappeler l'IA.)
+        // (Si un résumé est déjà enregistré, summary() l'affiche tout de suite sans rappeler l'IA ;
+        // sinon il se prépare en arrière-plan, et les étoiles changent de couleur : voir updateSummaryIcon.)
         b.btnSummary.setOnClickListener { summaryHere(whole = true) }
         b.btnSummary.setOnLongClickListener { summaryHere(whole = false); true }
         b.btnMore.setOnClickListener { showMoreMenu() }
@@ -499,7 +510,7 @@ class MainActivity : AppCompatActivity() {
                         "Version ${BuildConfig.VERSION_NAME}\n\n" +
                             "• Un dossier = un livre, une série ou un film ; en stand-up, un fichier = un spectacle.\n" +
                             "• La lecture reprend 10 s avant l'arrêt.\n" +
-                            "• ✨ : un appui résume ce que tu as écouté, un appui long résume le dernier chapitre.\n" +
+                            "• ✨ : un appui résume ce que tu as écouté, un appui long résume le dernier chapitre. Étoiles dorées = résumé à jour, clignotantes = en préparation.\n" +
                             "• 🔖 : un appui pose un marque-page, un appui long affiche la liste.\n" +
                             "• 🔍 dans la bibliothèque : cherche un titre ou un nom de fichier.\n" +
                             "• Minuteur : secoue pour le relancer ; juste après l'arrêt, secoue pour reprendre."
@@ -530,32 +541,142 @@ class MainActivity : AppCompatActivity() {
         summary(bk, c?.currentMediaItemIndex ?: 0, c?.currentPosition ?: 0L, whole)
     }
 
-    /** Résumé par l'IA : de tout ce qui a été écouté, ou du dernier chapitre. */
+    /** Panneau de résumé ouvert en ce moment (et de quel résumé il s'agit), pour mettre à jour son bouton ↻. */
+    private var summaryPanel: AiTextSheet.Handle? = null
+    private var summaryPanelFor: Pair<String, Boolean>? = null   // (livre, tout le livre ?)
+
     /**
-     * Résumé : si un résumé est déjà enregistré, on l'affiche tout de suite (gratuit, instantané)
-     * avec un bouton « ↻ Actualiser » ; sinon (ou si on actualise), on le demande à l'IA et on le garde.
+     * Résumé de tout ce qui a été écouté (whole) ou du dernier chapitre.
+     * - Déjà un résumé enregistré : on l'affiche tout de suite, MÊME si une mise à jour est en cours.
+     * - Aucun résumé : on le demande à l'IA en arrière-plan, sans bloquer l'écran.
      */
-    private fun summary(bk: Book, index: Int, pos: Long, whole: Boolean, force: Boolean = false) {
-        val title = if (whole) "Jusqu'ici" else "Dernier chapitre"
-        val refresh = { summary(bk, index, pos, whole, force = true) }
+    private fun summary(bk: Book, index: Int, pos: Long, whole: Boolean) {
+        val running = SummaryJobs.isRunning(bk.id, whole)
         val saved = Store.summary(this, bk.id, whole)
-        val pct = Claude.percent(bk, index, pos)              // où on en est maintenant, en % du livre
-        if (saved != null && !force) {
-            val date = java.text.SimpleDateFormat("d/MM à HH:mm", Locale.FRANCE).format(java.util.Date(saved.time))
-            // « Tu as avancé » dès que le % a bougé d'au moins 1 point (ou de fichier, pour les anciens résumés)
-            val moved = if (if (saved.percent >= 0) pct > saved.percent else saved.index != index)
-                "\nTu en es à $pct % : ↻ pour mettre à jour." else ""
-            val at = if (saved.percent >= 0) "à ${saved.percent} % du livre" else "jusqu'à « ${saved.track} »"
-            BookActions.showText(this, title,
-                "Résumé $at (fait le $date).$moved\n\n${saved.text}", refresh = refresh)
+        if (saved == null) {
+            SummaryJobs.start(this, bk, index, pos, whole)      // sans effet si déjà en cours
+            updateSummaryIcon()
+            android.widget.Toast.makeText(this, "✨ Résumé en préparation : tu peux continuer à écouter.", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val track = bk.tracks.getOrNull(index)?.name ?: ""
-        BookActions.askAi(this, "L'IA prépare le résumé…", title,
-            onSuccess = { Store.saveSummary(this, bk.id, whole, Store.Summary(it, index, track, System.currentTimeMillis(), pct)) },
-            refresh = refresh,
-            header = "Résumé à $pct % du livre.",
-        ) { Claude.summary(this, bk, Store.category(this, bk), index, pos, whole) }
+        SummaryJobs.markRead(bk.id, whole)
+        val pct = Claude.percent(bk, index, pos)              // où on en est maintenant, en % du livre
+        val date = java.text.SimpleDateFormat("d/MM à HH:mm", Locale.FRANCE).format(java.util.Date(saved.time))
+        // « Tu as avancé » dès que le % a bougé d'au moins 1 point (ou de fichier, pour les anciens résumés)
+        val advanced = if (saved.percent >= 0) pct > saved.percent else saved.index != index
+        val moved = when {
+            running -> "\nTu en es à $pct % : mise à jour en cours."
+            advanced -> "\nTu en es à $pct % : ↻ pour mettre à jour."
+            else -> ""
+        }
+        val at = if (saved.percent >= 0) "à ${saved.percent} % du livre" else "jusqu'à « ${saved.track} »"
+        val panel = BookActions.showText(this, if (whole) "Jusqu'ici" else "Dernier chapitre",
+            "Résumé $at (fait le $date).$moved\n\n${saved.text}",
+            refresh = {
+                // La lecture a pu avancer pendant qu'on lisait : on repart de la position du moment
+                val (i, p) = positionIn(bk)
+                SummaryJobs.start(this, bk, i, p, whole)
+                summaryPanel?.setBusy(true)
+                updateSummaryIcon()
+            },
+            keepOpen = true)
+        panel.setBusy(running)
+        summaryPanel = panel
+        summaryPanelFor = bk.id to whole
+        updateSummaryIcon()
+    }
+
+    /** Fichier + position actuels dans ce livre : dans le lecteur s'il y est chargé, sinon la position enregistrée. */
+    private fun positionIn(bk: Book): Pair<Int, Long> {
+        val c = controller
+        if (c != null && Playback.bookIdOf(c.currentMediaItem) == bk.id) return c.currentMediaItemIndex to c.currentPosition
+        val p = Store.progress(this, bk.id)
+        return p.index to p.position
+    }
+
+    /** Un résumé vient de se terminer (ou d'échouer) en arrière-plan. */
+    private fun onSummaryDone(d: SummaryJobs.Done) {
+        updateSummaryIcon()
+        val bk = Library.find(this, d.bookId) ?: return
+        val open = { val (i, p) = positionIn(bk); summary(bk, i, p, d.whole) }
+        val panel = summaryPanel?.takeIf { it.isShowing && summaryPanelFor == (d.bookId to d.whole) }
+        when {
+            // L'ancien résumé est ouvert : on ne coupe pas la lecture, seul le bouton change
+            panel != null && d.error == null -> panel.setReady(open)
+            panel != null -> {
+                panel.setBusy(false)
+                android.widget.Toast.makeText(this, "Résumé impossible : ${d.error}", android.widget.Toast.LENGTH_LONG).show()
+            }
+            d.error == null -> banner(
+                if (d.whole) "✨ Résumé prêt (${d.percent} % du livre)" else "✨ Résumé du dernier chapitre prêt", "Lire", open)
+            else -> banner("Résumé impossible : ${d.error}", "Réessayer") {
+                val (i, p) = positionIn(bk)
+                SummaryJobs.start(this, bk, i, p, d.whole)
+                updateSummaryIcon()
+            }
+        }
+    }
+
+    /** Petit bandeau sous la barre du haut (pas en bas : il cacherait les boutons de lecture). Il disparaît tout seul. */
+    private fun banner(text: String, action: String, onClick: () -> Unit) {
+        val bar = Snackbar.make(b.root, text, 8000)
+        bar.animationMode = BaseTransientBottomBar.ANIMATION_MODE_FADE
+        bar.setTextMaxLines(5)
+        bar.setBackgroundTint(ContextCompat.getColor(this, R.color.tealSoft))
+        bar.setTextColor(ContextCompat.getColor(this, R.color.text))
+        bar.setActionTextColor(ContextCompat.getColor(this, R.color.gold))
+        bar.setAction(action) { onClick() }
+        (bar.view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.gravity = Gravity.TOP
+            lp.topMargin = b.content.paddingTop + Ui.dp(this, 56)   // barre d'état + barre du haut (52dp)
+            bar.view.layoutParams = lp
+        }
+        bar.show()
+    }
+
+    // ---------- Couleur des étoiles ✨ ----------
+
+    private var summaryPulse: ObjectAnimator? = null
+    private var summaryIconState = ""        // dernier état dessiné : évite de tout recalculer 2 fois par seconde
+
+    /**
+     * Étoiles ✨ du haut de l'écran :
+     * - teal qui clignote doucement = un résumé se prépare ;
+     * - dorées = résumé à jour (il correspond à l'endroit où on en est, ou il vient d'arriver) ;
+     * - blanches = pas de résumé, ou on a avancé depuis.
+     */
+    private fun updateSummaryIcon() {
+        val bk = book
+        val pct = if (bk == null) 0 else positionIn(bk).let { (i, p) -> Claude.percent(bk, i, p) }
+        val running = bk != null && (SummaryJobs.isRunning(bk.id, true) || SummaryJobs.isRunning(bk.id, false))
+        val unread = bk != null && SummaryJobs.isUnread(bk.id, true)
+        val state = "${bk?.id}|$pct|$running|$unread"
+        if (state == summaryIconState) return
+        summaryIconState = state
+
+        // 1 % de tolérance en arrière : la reprise recule de 10 s et peut faire perdre 1 point.
+        // Au-delà (livre recommencé), le résumé raconterait la suite : il n'est plus « à jour ».
+        val saved = bk?.let { Store.summary(this, it.id, true) }
+        val fresh = saved != null && (unread || (saved.percent >= 0 && pct in (saved.percent - 1)..saved.percent))
+
+        b.btnSummary.setColorFilter(ContextCompat.getColor(this,
+            if (running) R.color.accent else if (fresh) R.color.gold else R.color.text))
+        b.btnSummary.contentDescription = "Résumé par l'IA" +
+            (if (running) " (en préparation)" else if (fresh) " (à jour)" else "")
+        if (running) {
+            if (summaryPulse == null) summaryPulse = ObjectAnimator.ofFloat(b.btnSummary, View.ALPHA, 1f, 0.35f).apply {
+                duration = 800
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        } else stopSummaryPulse()
+    }
+
+    private fun stopSummaryPulse() {
+        summaryPulse?.cancel()
+        summaryPulse = null
+        b.btnSummary.alpha = 1f
     }
 
     // ------------------------------------------------------------------
@@ -577,12 +698,14 @@ class MainActivity : AppCompatActivity() {
         b.btnSpeed.text = speedLabel(c?.playbackParameters?.speed ?: 1f)
         b.txtTrack.text = c?.currentMediaItem?.mediaMetadata?.title ?: ""
         updateBookmarkIcon()
+        updateSummaryIcon()
         updatePosition()
     }
 
     private val tickUi = object : Runnable {
         override fun run() {
             updatePosition()
+            updateSummaryIcon()
             updateTimerLabel()
             ui.postDelayed(this, 500)
         }

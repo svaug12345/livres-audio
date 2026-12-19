@@ -25,6 +25,11 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.16.0
+- Résumé IA préparé **en arrière-plan** : on peut écouter, avancer, reculer et relire l'ancien résumé pendant la mise à jour
+- Couleur des étoiles ✨ : blanches = pas de résumé ou on a avancé, teal clignotant = en préparation, dorées = à jour
+- Bandeau « Résumé prêt — Lire » à la fin, et bouton « ✨ Nouveau » si l'ancien résumé est ouvert
+
 ## Nouveautés v1.15.0
 - **Livre de nuit** (Réglages → 🌙, désactivé par défaut) : pendant les heures de nuit (21 h → 7 h par défaut), une relance (casque, notification, widget, ▶ après plus de 5 min de pause) démarre le livre choisi au lieu du dernier écouté ; le matin, retour au livre de la journée. Un livre choisi à la main dans la bibliothèque est respecté 30 min.
 - Personnages : correction de l'erreur « End of input at character 0 » (réponse de l'IA coupée quand la liste devient longue)

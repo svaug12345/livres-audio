@@ -90,7 +90,37 @@ object AiTextSheet {
         return out
     }
 
-    fun show(a: Activity, title: String, text: String, speakNow: Boolean, refresh: (() -> Unit)?) {
+    /**
+     * « Télécommande » d'un panneau ouvert : permet de changer son bouton ↻
+     * pendant qu'un nouveau résumé se prépare, sans fermer le texte qu'on est en train de lire.
+     */
+    class Handle(private val dlg: BottomSheetDialog, private val again: MaterialButton?) {
+        val isShowing get() = dlg.isShowing
+        fun dismiss() = dlg.dismiss()
+
+        /** busy = true : bouton grisé « En cours… » ; false : retour à « Actualiser ». */
+        fun setBusy(busy: Boolean) {
+            again?.text = if (busy) "✨  En cours…" else "↻  Actualiser"
+            again?.isEnabled = !busy
+            again?.alpha = if (busy) 0.6f else 1f
+        }
+
+        /** Le nouveau texte est prêt : le bouton devient doré et sert à l'ouvrir. */
+        fun setReady(open: () -> Unit) {
+            val btn = again ?: return
+            setBusy(false)
+            btn.text = "✨  Nouveau"
+            val gold = ContextCompat.getColor(btn.context, R.color.gold)
+            btn.setTextColor(gold)
+            btn.strokeColor = ColorStateList.valueOf(gold)
+            btn.setOnClickListener { dlg.dismiss(); open() }
+        }
+    }
+
+    /** keepOpen = true : ↻ ne ferme pas le panneau (la mise à jour se fait en arrière-plan). */
+    fun show(
+        a: Activity, title: String, text: String, speakNow: Boolean, refresh: (() -> Unit)?, keepOpen: Boolean = false,
+    ): Handle {
         val c = { id: Int -> ContextCompat.getColor(a, id) }
         val dp = { v: Int -> Ui.dp(a, v) }
         val dlg = BottomSheetDialog(a)
@@ -146,9 +176,9 @@ object AiTextSheet {
         }
         val listen = pill(a, "🔊  Écouter", filled = true)
         bar.addView(listen, LinearLayout.LayoutParams(0, dp(48), 1f))
-        if (refresh != null) {
-            val again = pill(a, "↻  Actualiser", filled = false)
-            again.setOnClickListener { dlg.dismiss(); refresh() }
+        val again = if (refresh != null) pill(a, "↻  Actualiser", filled = false) else null
+        if (again != null && refresh != null) {
+            again.setOnClickListener { if (!keepOpen) dlg.dismiss(); refresh() }
             bar.addView(again, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(10) })
         }
         val close = pill(a, "Fermer", filled = false)
@@ -171,6 +201,7 @@ object AiTextSheet {
             if (speakNow) play()
         }
         dlg.show()
+        return Handle(dlg, again)
     }
 
     /** Transforme un bloc en vue. */
