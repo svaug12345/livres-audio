@@ -135,6 +135,8 @@ object Claude {
      * Si on vient juste de commencer un fichier (moins de 3 min), le "dernier chapitre" est le précédent.
      */
     fun summary(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, whole: Boolean): String {
+        // Livre numérique (EPUB) associé : l'IA lit les vraies pages au lieu de résumer de mémoire
+        Ebook.load(ctx, book)?.let { return summaryFromText(ctx, book, cat, it, index, positionMs, whole) }
         val current = book.tracks.getOrNull(index)?.name ?: "début"
         val where = whereAmI(book, index, positionMs)        // repère en % du livre
         val request = if (whole) {
@@ -189,14 +191,126 @@ object Claude {
         return ask(ctx, prompt, 8000)     // très large marge : la consigne en mots garde la réponse courte
     }
 
+    // ------------------------------------------------------------------
+    // Résumés à partir du texte du livre (EPUB)
+    // ------------------------------------------------------------------
+
+    /** Taille de l'extrait « récent » envoyé tel quel (≈ 3 500 mots ≈ 25 min d'écoute). */
+    private const val RECENT_CHARS = 22_000
+
+    /**
+     * Résumé fait à partir des VRAIES pages du livre.
+     * - whole : les parties déjà dépassées sont résumées une fois pour toutes (≈ 8 000 mots chacune,
+     *   gardées en mémoire), puis on envoie tel quel le texte depuis la dernière partie résumée
+     *   jusqu'à l'endroit où j'en suis. Le coût reste donc modéré même tard dans un long livre.
+     * - dernier chapitre : le texte du fichier audio en cours (ou du précédent si on vient de le commencer).
+     */
+    private fun summaryFromText(ctx: Context, book: Book, cat: Category, t: Ebook.Text,
+                                index: Int, positionMs: Long, whole: Boolean): String {
+        val s = t.content
+        val end = Ebook.charAt(ctx, book, t, index, positionMs)
+        if (end < 300) return "Tu es tout au début du livre : il n'y a encore rien à résumer."
+        val head = "J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio). " +
+            "Voici le texte du livre que j'ai entendu, jusqu'à l'endroit exact où je me suis arrêté " +
+            "(la correspondance audio/texte est une estimation à quelques phrases près)."
+        val rules = """
+            Appuie-toi UNIQUEMENT sur ces textes, n'invente rien et ne dévoile rien de la suite.
+            Commence directement par le résumé, sans phrase d'introduction.
+            Réponds en français, en texte simple sans markdown (ni étoiles ni #).
+        """.trimIndent()
+        val prompt = if (whole) {
+            // Parties entièrement avant l'extrait récent : résumées (et gardées) une par une
+            val fullParts = ((end - RECENT_CHARS).coerceAtLeast(0)) / Ebook.PART_CHARS
+            val parts = partSummaries(ctx, book, t, fullParts)
+            val rawStart = Ebook.paragraphStart(s, fullParts * Ebook.PART_CHARS)
+            val earlier = if (parts.isEmpty()) "" else
+                "RÉSUMÉ DES PARTIES PRÉCÉDENTES :\n" + parts.mapIndexed { i, p -> "Partie ${i + 1} : $p" }.joinToString("\n\n") + "\n\n"
+            val early = if (end < 40_000) "" else
+                "1) Une ligne « L'histoire jusque-là : » puis UN paragraphe de 120 mots maximum qui condense tout ce qui précède les dernières pages.\n"
+            val n = if (early.isEmpty()) 1 else 2
+            """
+$head
+
+${earlier}TEXTE (la fin de ce texte est l'endroit où je me suis arrêté) :
+<<<
+${s.substring(rawStart, end)}
+>>>
+
+Fais-moi un résumé pour reprendre l'écoute. Le plus important : ce qui se passe dans les DERNIÈRES pages
+(je me suis peut-être endormi pendant ce passage).
+$early$n) Une ligne « Juste avant ton arrêt : » puis 2 paragraphes courts (150 à 200 mots en tout) qui racontent
+   les dernières scènes dans l'ordre, jusqu'à la toute dernière phrase du texte.
+${n + 1}) Une ligne « À retenir : » suivie de 3 ou 4 points clés, un par ligne, chacun commençant par « • ».
+Sépare chaque partie et chaque paragraphe par une ligne vide. Sois concis.
+$rules
+            """.trim()
+        } else {
+            // Le « chapitre » = le fichier audio en cours (ou le précédent si on vient de le commencer)
+            val justStarted = positionMs < 3 * 60_000 && index > 0
+            val from = Ebook.charAt(ctx, book, t, if (justStarted) index - 1 else index, 0L)
+            val to = if (justStarted) Ebook.charAt(ctx, book, t, index, 0L) else end
+            val start = Ebook.paragraphStart(s, maxOf(from, to - 60_000))     // au plus ≈ 10 000 mots
+            """
+$head
+
+TEXTE DU DERNIER CHAPITRE ÉCOUTÉ${if (justStarted) " (je l'ai fini)" else " (je suis en train de l'écouter)"} :
+<<<
+${s.substring(start, to.coerceAtLeast(start))}
+>>>
+
+Résume ce passage : 2 ou 3 paragraphes courts séparés par une ligne vide (200 mots maximum en tout),
+en insistant sur la fin, puis une ligne « À retenir : » suivie de 2 ou 3 points clés, un par ligne,
+chacun commençant par « • ».
+$rules
+            """.trim()
+        }
+        return ask(ctx, prompt, 4000)
+    }
+
+    /**
+     * Résumés des « parties » 1..count du livre. Ceux déjà faits sont réutilisés ;
+     * les autres sont demandés à l'IA (une seule fois par partie) puis enregistrés.
+     */
+    private fun partSummaries(ctx: Context, book: Book, t: Ebook.Text, count: Int): List<String> {
+        val list = Ebook.partSummaries(ctx, book)
+        while (list.size < count) {
+            val i = list.size
+            val a = Ebook.paragraphStart(t.content, i * Ebook.PART_CHARS)
+            val b = Ebook.paragraphStart(t.content, ((i + 1) * Ebook.PART_CHARS).coerceAtMost(t.length))
+            val prev = list.lastOrNull()?.let { "Pour le contexte, résumé de la partie précédente : $it\n\n" } ?: ""
+            val prompt = """
+Voici la partie ${i + 1} du livre « ${book.displayTitle} ».
+$prev<<<
+${t.content.substring(a, b.coerceAtLeast(a))}
+>>>
+Résume cette partie en 120 à 160 mots : événements dans l'ordre, personnages (avec leurs noms), lieux, révélations.
+Uniquement ce qui est dans ce texte. Texte simple en français, sans markdown, sans introduction.
+            """.trim()
+            list += ask(ctx, prompt, 1000)
+            Ebook.savePartSummaries(ctx, book, list)      // enregistré au fur et à mesure (rien de perdu si ça coupe)
+        }
+        return list.take(count)
+    }
+
     /**
      * Question libre sur le livre ("Qui est ce personnage ?", "Pourquoi a-t-il fait ça ?"…).
      * L'IA sait où on en est et ne dévoile pas la suite, sauf si la question le demande clairement.
      */
     fun question(ctx: Context, book: Book, cat: Category, index: Int, positionMs: Long, q: String): String {
+        // Avec l'EPUB : on joint les dernières pages entendues et les résumés de parties déjà faits
+        val fromText = Ebook.load(ctx, book)?.let { t ->
+            val end = Ebook.charAt(ctx, book, t, index, positionMs)
+            val start = Ebook.paragraphStart(t.content, (end - 15_000).coerceAtLeast(0))
+            val parts = Ebook.partSummaries(ctx, book).take(start / Ebook.PART_CHARS)
+            val earlier = if (parts.isEmpty()) "" else
+                "Résumé de ce qui précède, partie par partie :\n" + parts.mapIndexed { i, p -> "Partie ${i + 1} : $p" }.joinToString("\n") + "\n"
+            "Voici le texte du livre, pour t'appuyer dessus (rien au-delà de l'endroit où j'en suis) :\n" +
+                earlier + "Dernières pages entendues :\n<<<\n${t.content.substring(start, end)}\n>>>"
+        } ?: ""
         val prompt = """
             J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
             ${whereAmI(book, index, positionMs)}
+            $fromText
             Ma question : $q
             Réponds en t'appuyant sur ce que tu sais de cette œuvre, sans rien dévoiler de ce qui se passe
             après l'endroit où j'en suis (sauf si ma question le demande explicitement).

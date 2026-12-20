@@ -60,6 +60,13 @@ class MainActivity : AppCompatActivity() {
         else { pendingBookId = id; pendingRestart = restart }   // traité dès la connexion
     }
 
+    /** Choix d'un fichier EPUB à la main (quand il n'est pas dans le dossier du livre). */
+    private var epubFor: Book? = null
+    private val pickEpub = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val bk = epubFor ?: return@registerForActivityResult
+        if (uri != null) importEpub(bk, uri)
+    }
+
     /** Dictée vocale (doit être créée avec l'écran). */
     private val dictation = Dictation(this)
 
@@ -510,6 +517,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 Opt("✨  Que écouter ensuite ?") { BookActions.recommend(this, bk) },
             )
+            groups += "Livre numérique" to ebookOptions(bk)
         }
         groups += "Appli" to listOf(
             Opt("📊  Statistiques") { startActivity(Intent(this, StatsActivity::class.java)) },
@@ -536,6 +544,86 @@ class MainActivity : AppCompatActivity() {
             },
         )
         OptionsSheet.show(this, bk?.displayTitle ?: getString(R.string.app_name), groups)
+    }
+
+    // ------------------------------------------------------------------
+    // Livre numérique (EPUB) : texte du livre pour les résumés, le suivi, le recalage
+    // ------------------------------------------------------------------
+
+    /** Options du menu ⋮ → « Livre numérique ». */
+    private fun ebookOptions(bk: Book): List<Opt> {
+        fun open(mode: String) = startActivity(Intent(this, EbookTextActivity::class.java)
+            .putExtra(EbookTextActivity.EXTRA_BOOK_ID, bk.id)
+            .putExtra(EbookTextActivity.EXTRA_MODE, mode))
+        if (!Ebook.has(this, bk)) return listOf(Opt("📚  Associer le livre numérique (EPUB)") { findOrPickEpub(bk) })
+        return listOf(
+            Opt("📖  Suivre la lecture") { open(EbookTextActivity.FOLLOW) },
+            Opt("😴  Où je me suis endormi ?") { open(EbookTextActivity.RESUME) },
+            Opt("🎯  Recaler le texte") { open(EbookTextActivity.CALIBRATE) },
+            Opt("📚  Livre numérique associé…") { showEbookInfo(bk) },
+        )
+    }
+
+    /** Cherche d'abord un .epub dans le dossier du livre ; sinon, ouvre le sélecteur de fichiers. */
+    private fun findOrPickEpub(bk: Book) {
+        android.widget.Toast.makeText(this, "Recherche d'un EPUB dans le dossier du livre…", android.widget.Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {
+            val t = Ebook.autoImport(app, bk, force = true)
+            runOnUiThread {
+                if (t != null) epubDone(t)
+                else {
+                    epubFor = bk
+                    // Certains gestionnaires de fichiers ne connaissent pas le type EPUB : on accepte aussi « octet-stream »
+                    runCatching { pickEpub.launch(arrayOf("application/epub+zip", "application/octet-stream")) }
+                }
+            }
+        }.start()
+    }
+
+    /** Import d'un EPUB choisi à la main (lecture du fichier hors du fil principal). */
+    private fun importEpub(bk: Book, uri: android.net.Uri) {
+        val app = applicationContext
+        // Nom du fichier, pour l'afficher ensuite (« Téléphone › Mon livre.epub »)
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: "fichier choisi"
+        Thread {
+            val r = runCatching {
+                val input = app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Fichier illisible.")
+                Ebook.import(app, bk, input, "Téléphone › $name")
+            }
+            runOnUiThread {
+                r.onSuccess { epubDone(it) }
+                r.onFailure { android.widget.Toast.makeText(this, "EPUB impossible à lire : ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun epubDone(t: Ebook.Text) {
+        val name = t.title.ifBlank { "Livre numérique" }
+        AlertDialog.Builder(this)
+            .setTitle("📚 $name")
+            .setMessage("Associé : ${t.chapters.size} chapitres, environ ${"%,d".format(Locale.FRANCE, t.words)} mots.\n\n" +
+                "Les résumés ✨ s'appuieront maintenant sur le texte. Dans ⋮ → Livre numérique : suivre la lecture, " +
+                "retrouver où tu t'es endormi, et recaler si le texte est décalé par rapport à l'audio.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    /** Infos sur l'EPUB associé, avec « Changer » et « Retirer ». */
+    private fun showEbookInfo(bk: Book) {
+        val t = Ebook.load(this, bk) ?: return
+        val anchors = Ebook.anchors(this, bk).size
+        AlertDialog.Builder(this)
+            .setTitle("📚 ${t.title.ifBlank { "Livre numérique" }}")
+            .setMessage("Source : ${t.source}\n${t.chapters.size} chapitres, environ ${"%,d".format(Locale.FRANCE, t.words)} mots.\n" +
+                if (anchors == 0) "Pas encore recalé (correspondance audio = texte en %)." else "Recalé $anchors fois.")
+            .setPositiveButton("Fermer", null)
+            .setNeutralButton("Changer") { _, _ -> epubFor = bk; runCatching { pickEpub.launch(arrayOf("application/epub+zip", "application/octet-stream")) } }
+            .setNegativeButton("Retirer") { _, _ -> Ebook.remove(this, bk); android.widget.Toast.makeText(this, "Livre numérique retiré.", android.widget.Toast.LENGTH_SHORT).show() }
+            .show()
     }
 
     /**
@@ -582,7 +670,7 @@ class MainActivity : AppCompatActivity() {
         }
         val at = if (saved.percent >= 0) "à ${saved.percent} % du livre" else "jusqu'à « ${saved.track} »"
         val panel = BookActions.showText(this, if (whole) "Jusqu'ici" else "Dernier chapitre",
-            "Résumé $at (fait le $date).$moved\n\n${saved.text}",
+            "Résumé $at (fait le $date)${if (Ebook.has(this, bk)) ", d'après le texte" else ""}.$moved\n\n${saved.text}",
             refresh = {
                 // La lecture a pu avancer pendant qu'on lisait : on repart de la position du moment
                 val (i, p) = positionIn(bk)

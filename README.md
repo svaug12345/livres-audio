@@ -25,6 +25,13 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.18.0
+- **Livre numérique (EPUB)** : pose le .epub dans le dossier du livre (téléphone ou NAS), ou ⋮ → « Associer le livre numérique ». Le texte est extrait une fois et gardé sur le téléphone.
+- Résumés ✨ et questions **d'après le vrai texte** : X % de l'audio ≈ X % du texte ; l'IA lit les dernières pages entendues. Les parties déjà dépassées (≈ 8 000 mots) sont résumées une seule fois puis réutilisées.
+- ⋮ → Livre numérique → **Suivre la lecture** : la phrase en cours est surlignée et le texte défile tout seul (écran allumé, −10 s, ⏯, 📍 Ici).
+- **Où je me suis endormi ?** : les ~40 dernières minutes en texte ; on touche la dernière phrase dont on se souvient, l'écoute repart de là.
+- **Recaler** : on touche la phrase qu'on entend ; l'appli retient le décalage audio/texte (plusieurs recalages possibles, interpolés).
+
 ## Nouveautés v1.17.1
 - Infos du fichier : la page s'ouvre en entier et en haut (elle était coupée), emplacement lisible (« Téléphone › dossier › livre »), et nouvelle partie « Livre complet » : nombre de fichiers, durée totale, taille totale et débit moyen
 

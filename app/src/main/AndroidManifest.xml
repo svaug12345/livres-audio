@@ -43,6 +43,8 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity android:name=".CharactersActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <!-- Texte du livre (EPUB) : suivre la lecture, retrouver où je me suis endormi, recaler -->
+        <activity android:name=".EbookTextActivity" android:exported="false" />
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".NasBrowserActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />

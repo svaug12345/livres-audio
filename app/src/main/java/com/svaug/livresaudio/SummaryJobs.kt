@@ -47,6 +47,8 @@ object SummaryJobs {
         val track = book.tracks.getOrNull(index)?.name ?: ""
         Thread {
             val r = runCatching {
+                // EPUB posé dans le dossier du livre ? On l'importe au passage (une vérification par jour)
+                Ebook.autoImport(app, book)
                 val text = Claude.summary(app, book, Store.category(app, book), index, positionMs, whole)
                 // L'ancien résumé n'est remplacé qu'ici, une fois le nouveau bien reçu
                 Store.saveSummary(app, book.id, whole, Store.Summary(text, index, track, System.currentTimeMillis(), pct))
