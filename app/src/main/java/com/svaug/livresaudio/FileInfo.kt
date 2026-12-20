@@ -115,15 +115,7 @@ object FileInfo {
         }
 
         // ----- Taille -----
-        info.sizeBytes = runCatching {
-            when (uri.scheme) {
-                "file" -> File(uri.path!!).length()
-                "content" -> ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-                }
-                else -> if (isHttp) httpSize(uriStr, headers) else null
-            }
-        }.getOrNull()?.takeIf { it > 0 }
+        info.sizeBytes = sizeOf(ctx, track, headers)
 
         // ----- Étiquettes et débit (MediaMetadataRetriever) -----
         runCatching {
@@ -177,6 +169,66 @@ object FileInfo {
             info.bitrateEstimated = true
         }
         return info
+    }
+
+    /**
+     * Taille d'un fichier en octets (null si inconnue).
+     * file:// → le fichier lui-même ; content:// → on demande à Android ; http (NAS) → requête HEAD.
+     */
+    private fun sizeOf(ctx: Context, track: Track, headers: Map<String, String>): Long? {
+        val uriStr = Offline.uriFor(ctx, track)
+        val uri = Uri.parse(uriStr)
+        return runCatching {
+            when (uri.scheme) {
+                "file" -> File(uri.path!!).length()
+                "content" -> ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+                }
+                "http", "https" -> httpSize(uriStr, headers)
+                else -> null
+            }
+        }.getOrNull()?.takeIf { it > 0 }
+    }
+
+    /** Résultat du calcul « livre complet ». */
+    private data class BookTotal(val bytes: Long, val counted: Int, val durationMs: Long, val durationsKnown: Int)
+
+    /**
+     * Additionne la taille et la durée de tous les fichiers du livre.
+     * Pour le NAS, une petite requête par fichier : ça peut prendre quelques secondes,
+     * d'où l'appel en arrière-plan et l'affichage « calcul… » en attendant.
+     */
+    private fun bookTotal(ctx: Context, book: Book): BookTotal {
+        val headers = Nas.headers(ctx)
+        var bytes = 0L
+        var counted = 0
+        for (t in book.tracks) {
+            val s = sizeOf(ctx, t, headers) ?: continue
+            bytes += s
+            counted++
+        }
+        val known = book.tracks.filter { it.duration > 0 }
+        return BookTotal(bytes, counted, known.sumOf { it.duration }, known.size)
+    }
+
+    /**
+     * Emplacement lisible au lieu de l'adresse technique :
+     *  content://…/document/primary:1 - Audiobook/Livre/06.mp3 → « Téléphone › 1 - Audiobook › Livre »
+     *  http://nas:5005/Livres/Livre/06.mp3 → « NAS › Livres › Livre »
+     */
+    private fun place(uriStr: String): String {
+        val uri = Uri.parse(uriStr)
+        val path = when (uri.scheme) {
+            "content" -> runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+                ?.let { id ->
+                    val vol = id.substringBefore(':')
+                    (if (vol == "primary") "Téléphone/" else "Carte SD/") + id.substringAfter(':')
+                } ?: (uri.path ?: uriStr)
+            "http", "https" -> "NAS" + (uri.path ?: "")
+            else -> uri.path ?: uriStr
+        }
+        // On enlève le nom du fichier (déjà en titre) et on sépare les dossiers par « › »
+        return path.substringBeforeLast('/').split('/').filter { it.isNotBlank() }.joinToString("  ›  ")
     }
 
     /** Taille d'un fichier du NAS : on demande seulement l'en-tête (requête HEAD), sans télécharger. */
@@ -334,7 +386,8 @@ object FileInfo {
                     textSize = 14f
                     setTextColor(col(R.color.text))
                     gravity = Gravity.START
-                    setTextIsSelectable(true)       // appui long = copier (ex. le chemin)
+                    // Pas de setTextIsSelectable ici : un texte sélectionnable prend le « focus »
+                    // et la page défilait toute seule jusqu'à lui (haut de la page coupé).
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             })
         }
@@ -357,7 +410,28 @@ object FileInfo {
         row("Durée", info.durationMs?.let { duration(it) })
         row("Taille", info.sizeBytes?.let { size(it) })
         row("Source", info.source)
-        row("Emplacement", Uri.decode(track.uri).substringBeforeLast('/').substringAfter("://"))
+        row("Emplacement", place(track.uri))
+
+        // ----- Livre complet : nombre de fichiers, durée, taille totale, débit moyen -----
+        section("LIVRE COMPLET")
+        row("Fichiers", "${book.tracks.size}")
+        val totalSize = TextView(a)          // rempli quand le calcul est fini
+        val avgRate = TextView(a)
+        fun liveRow(label: String, value: TextView) {
+            list.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, dp(9))
+                addView(TextView(a).apply { text = label; textSize = 14f; setTextColor(col(R.color.muted)) },
+                    LinearLayout.LayoutParams(dp(120), LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(value.apply { text = "calcul…"; textSize = 14f; setTextColor(col(R.color.text)) },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        }
+        val knownDur = book.tracks.filter { it.duration > 0 }
+        if (knownDur.isNotEmpty()) row("Durée totale",
+            duration(knownDur.sumOf { it.duration }) + if (knownDur.size < book.tracks.size) " (${knownDur.size} fichiers mesurés)" else "")
+        liveRow("Taille totale", totalSize)
+        liveRow("Débit moyen", avgRate)
 
         if (listOf(info.title, info.artist, info.album, info.year, info.genre).any { it != null } || info.hasCover) {
             section("ÉTIQUETTES (ID3)")
@@ -369,10 +443,33 @@ object FileInfo {
             row("Pochette", if (info.hasCover) "Intégrée au fichier" else null)
         }
 
+        // Marge en bas pour ne pas finir sous la barre de navigation (boutons ■ ● ◀)
+        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, dp(72))
+
         val dlg = BottomSheetDialog(a)
-        dlg.setContentView(ScrollView(a).apply { addView(list) })
+        dlg.setContentView(ScrollView(a).apply {
+            // La page s'ouvre toujours en haut, même si un élément voudrait le « focus »
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            addView(list)
+        })
         dlg.window?.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
             ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)   // laisse voir nos coins arrondis
+        // Ouvert en grand directement (sinon il s'arrête à mi-hauteur)
+        dlg.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dlg.behavior.skipCollapsed = true
         dlg.show()
+
+        // Calcul du livre complet en arrière-plan, puis mise à jour des deux lignes
+        Claude.async(a, { bookTotal(a, book) }) { r ->
+            if (!dlg.isShowing) return@async
+            val t = r.getOrNull()
+            if (t == null || t.counted == 0) {
+                totalSize.text = "inconnue"; avgRate.text = "inconnu"; return@async
+            }
+            totalSize.text = size(t.bytes) + if (t.counted < book.tracks.size) " (${t.counted}/${book.tracks.size} fichiers)" else ""
+            // Débit moyen = taille × 8 ÷ durée (seulement si toutes les durées sont connues)
+            avgRate.text = if (t.durationMs > 0 && t.durationsKnown == book.tracks.size && t.counted == book.tracks.size)
+                "${t.bytes * 8 / t.durationMs} kbit/s" else "inconnu"
+        }
     }
 }
