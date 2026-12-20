@@ -233,6 +233,8 @@ class MainActivity : AppCompatActivity() {
         b.btnSummary.setOnClickListener { summaryHere(whole = true) }
         b.btnSummary.setOnLongClickListener { summaryHere(whole = false); true }
         b.btnMore.setOnClickListener { showMoreMenu() }
+        // Appui sur le nom du fichier = détails techniques et qualité du fichier (voir FileInfo.kt)
+        b.txtTrack.setOnClickListener { showFileInfo() }
         b.btnBoost.setOnClickListener {
             // Palier suivant ; le service l'applique dans la seconde
             val db = VolumeBoost.next(this)
@@ -475,6 +477,12 @@ class MainActivity : AppCompatActivity() {
         b.btnBookmark.setColorFilter(ContextCompat.getColor(this, if (has) R.color.accent else R.color.text))
     }
 
+    /** Détails du fichier en cours : format, débit, fréquence, taille… et note de qualité. */
+    private fun showFileInfo() {
+        val bk = book ?: return
+        FileInfo.show(this, bk, controller?.currentMediaItemIndex ?: 0, controller)
+    }
+
     /** Menu ⋮ : options rangées par groupes (ce livre / IA / appli), séparés par un trait. */
     private fun showMoreMenu() {
         val bk = book
@@ -482,7 +490,10 @@ class MainActivity : AppCompatActivity() {
         val refresh = { book = Library.find(this, bk?.id); refreshAll() }
         val groups = mutableListOf<Pair<String, List<Opt>>>()
         if (bk != null) {
-            groups += "Ce livre" to listOf(Opt("🔖  Marque-pages") { showBookmarks() }) +
+            groups += "Ce livre" to listOf(
+                Opt("🔖  Marque-pages") { showBookmarks() },
+                Opt("ℹ️  Infos du fichier (qualité)") { showFileInfo() },
+            ) +
                 BookActions.presentation(this, bk, refresh)
             val index = c?.currentMediaItemIndex ?: 0
             val pos = c?.currentPosition ?: 0L
