@@ -83,10 +83,7 @@ class StatsActivity : AppCompatActivity() {
             .forEach { (bk, ms) -> content.addView(Ui.text(this, "${formatHours(ms)}  ·  ${bk.displayTitle}", 15, R.color.text)) }
 
         // ----- Recommandations -----
-        content.addView(Button(this).apply {
-            text = "✨ Que écouter ensuite ? (IA)"
-            setOnClickListener { recommend() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        content.addView(Ui.button(this, "✨  Que écouter ensuite ?", Ui.Btn.TONAL) { recommend() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = Ui.dp(this@StatsActivity, 24)
         })
     }

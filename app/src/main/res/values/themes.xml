@@ -12,6 +12,11 @@
         <item name="colorSurfaceContainer">@color/surface</item>
         <!-- Fond du menu d'options qui monte du bas -->
         <item name="colorSurfaceContainerLow">@color/surface</item>
+        <!-- Boutons déclarés dans les fichiers XML (même rendu que Ui.button) :
+             fond teal doux pour les boutons « tonal », filet discret pour les boutons « contour » -->
+        <item name="colorSecondaryContainer">@color/tealSoft</item>
+        <item name="colorOnSecondaryContainer">@color/text</item>
+        <item name="colorOutline">@color/track</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>

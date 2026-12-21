@@ -1,12 +1,14 @@
 package com.svaug.livresaudio
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 
 /**
  * Petits outils pour construire des écrans simples directement en code
@@ -168,6 +170,60 @@ object Ui {
         setTextColor(ContextCompat.getColor(a, color))
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
+
+    /**
+     * Les 3 sortes de boutons de l'appli (même forme partout : coins arrondis, pas de MAJUSCULES) :
+     * - FILLED   : action principale, fond teal plein ;
+     * - TONAL    : action secondaire mise en avant, fond teal doux ;
+     * - OUTLINED : action discrète, simple contour.
+     */
+    enum class Btn { FILLED, TONAL, OUTLINED }
+
+    /**
+     * Bouton commun à toute l'appli. On part toujours d'un MaterialButton (et pas d'un simple
+     * android.widget.Button, gris et en majuscules), puis on applique les couleurs de la charte SV.
+     * Le "ripple" (l'effet au toucher) est géré automatiquement par MaterialButton.
+     */
+    fun button(a: Activity, label: String, kind: Btn = Btn.TONAL, onClick: (() -> Unit)? = null): MaterialButton {
+        val b = if (kind == Btn.OUTLINED)
+            MaterialButton(a, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        else MaterialButton(a)
+        fun c(id: Int) = ContextCompat.getColor(a, id)
+        return b.apply {
+            text = label
+            isAllCaps = false                    // plus doux que TOUT EN MAJUSCULES
+            textSize = 15f
+            letterSpacing = 0f
+            cornerRadius = dp(a, 14)
+            insetTop = 0; insetBottom = 0        // MaterialButton ajoute sinon une marge invisible en haut et en bas
+            minHeight = dp(a, 50)
+            setPadding(dp(a, 16), 0, dp(a, 16), 0)
+            maxLines = 1                         // jamais de texte coupé sur deux lignes (« 🔊 » au-dessus de « Écouter »)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            when (kind) {
+                Btn.FILLED -> {
+                    backgroundTintList = ColorStateList.valueOf(c(R.color.accent))
+                    setTextColor(c(R.color.onAccent))
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                Btn.TONAL -> {
+                    backgroundTintList = ColorStateList.valueOf(c(R.color.tealSoft))
+                    setTextColor(c(R.color.text))
+                }
+                Btn.OUTLINED -> {
+                    setTextColor(c(R.color.accent))
+                    strokeColor = ColorStateList.valueOf(c(R.color.track))
+                    strokeWidth = dp(a, 1)
+                }
+            }
+            rippleColor = ColorStateList.valueOf(0x33FFFFFF)   // effet au toucher : blanc à 20 %
+            if (onClick != null) setOnClickListener { onClick() }
+        }
+    }
+
+    /** Paramètres de mise en page d'un bouton qui partage une ligne avec d'autres (largeur répartie). */
+    fun rowParams(a: Activity, first: Boolean) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        .apply { if (!first) marginStart = dp(a, 8) }
 
     /** Titre de section (marge au-dessus). */
     fun section(a: Activity, parent: LinearLayout, s: String) {

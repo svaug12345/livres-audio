@@ -25,6 +25,10 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.18.1
+- Boutons revus dans toute l'appli : un seul style (coins arrondis, pas de majuscules, couleurs de la charte) — plein teal, teal doux ou contour, jamais gris
+- Panneau des réponses de l'IA : les boutons ne passent plus sous la barre de navigation d'Android, et leur texte ne se coupe plus sur deux lignes
+
 ## Nouveautés v1.18.0
 - **Livre numérique (EPUB)** : pose le .epub dans le dossier du livre (téléphone ou NAS), ou ⋮ → « Associer le livre numérique ». Le texte est extrait une fois et gardé sur le téléphone.
 - Résumés ✨ et questions **d'après le vrai texte** : X % de l'audio ≈ X % du texte ; l'IA lit les dernières pages entendues. Les parties déjà dépassées (≈ 8 000 mots) sont résumées une seule fois puis réutilisées.

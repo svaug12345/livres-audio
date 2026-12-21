@@ -194,6 +194,11 @@ object AiTextSheet {
         dlg.setContentView(root)
         dlg.setOnDismissListener { Voice.stop(a) }      // fermer = arrêter la voix
         dlg.setOnShowListener {
+            // La barre de navigation d'Android (◀ ● ■) passait PAR-DESSUS les boutons :
+            // on ajoute sa hauteur sous les boutons pour qu'ils restent bien visibles et cliquables.
+            val nav = androidx.core.view.ViewCompat.getRootWindowInsets(a.window.decorView)
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            bar.setPadding(dp(16), dp(12), dp(16), dp(16) + nav)
             // Le cadre par défaut du panneau devient transparent : c'est notre fond arrondi qui se voit
             dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -267,21 +272,14 @@ object AiTextSheet {
     }
 
     /** Bouton en forme de pilule : plein (teal) ou contour discret. */
-    private fun pill(ctx: Context, label: String, filled: Boolean): MaterialButton {
-        val btn = if (filled) MaterialButton(ctx)
-        else MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        return btn.apply {
-            text = label
-            isAllCaps = false
+    private fun pill(ctx: Context, label: String, filled: Boolean): MaterialButton =
+        // Même bouton que dans le reste de l'appli (Ui.button), en forme de pilule dans ce panneau
+        Ui.button(ctx as Activity, label, if (filled) Ui.Btn.FILLED else Ui.Btn.OUTLINED).apply {
             textSize = 14f
-            insetTop = 0; insetBottom = 0
-            cornerRadius = Ui.dp(ctx as Activity, 24)
-            if (!filled) {
-                setTextColor(ContextCompat.getColor(ctx, R.color.text))
-                strokeColor = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.track))
-            }
+            cornerRadius = Ui.dp(ctx, 24)
+            minHeight = Ui.dp(ctx, 46)
+            setPadding(Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8), 0)   // 3 boutons sur une ligne : moins de marge intérieure
         }
-    }
 
     /** Zone qui défile mais ne dépasse jamais une hauteur maximale (sinon elle s'adapte au texte). */
     private class MaxHeightScrollView(ctx: Context, private val maxH: Int) : ScrollView(ctx) {

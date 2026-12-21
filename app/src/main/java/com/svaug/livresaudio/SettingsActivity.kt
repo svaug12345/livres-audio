@@ -255,24 +255,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun color(id: Int) = androidx.core.content.ContextCompat.getColor(this, id)
 
     /** Bouton arrondi : plein (teal) pour l'action principale, sinon contour discret. */
-    private fun button(label: String, filled: Boolean = false, onClick: () -> Unit): Button {
-        val btn = if (filled) com.google.android.material.button.MaterialButton(this)
-        else com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        return btn.apply {
-            text = label
-            isAllCaps = false                     // plus moderne que TOUT EN MAJUSCULES
-            textSize = 15f
-            cornerRadius = Ui.dp(this@SettingsActivity, 14)
-            minHeight = Ui.dp(this@SettingsActivity, 52)
-            if (!filled) {
-                setTextColor(color(R.color.accent))
-                strokeColor = android.content.res.ColorStateList.valueOf(color(R.color.track))
-            }
-            setOnClickListener { onClick() }
+    private fun button(label: String, filled: Boolean = false, onClick: () -> Unit): Button =
+        // Même style de bouton que partout ailleurs (voir Ui.button)
+        Ui.button(this, label, if (filled) Ui.Btn.FILLED else Ui.Btn.OUTLINED, onClick).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = Ui.dp(this@SettingsActivity, 8) }
         }
-    }
 
     /**
      * Installée par le Play Store : on demande à Google Play s'il a une version plus récente,

@@ -15,7 +15,6 @@ import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -306,10 +305,8 @@ class EbookTextActivity : AppCompatActivity() {
             setPadding(p, p, p, p)
             setBackgroundColor(ContextCompat.getColor(this@EbookTextActivity, R.color.surface))
         }
-        fun btn(label: String, action: () -> Unit) = bar.addView(Button(this).apply {
-            text = label
-            setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        fun btn(label: String, action: () -> Unit) =
+            bar.addView(Ui.button(this, label, Ui.Btn.TONAL, action), Ui.rowParams(this, first = bar.childCount == 0))
         btn("−10 s") { playerOnBook()?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } }
         btn("⏯") {
             val c = playerOnBook() ?: return@btn toast("Ouvre ce livre dans le lecteur d'abord.")

@@ -38,14 +38,10 @@ class CharactersActivity : AppCompatActivity() {
 
         // Deux boutons : ajouter à la main / demander à Claude
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Button(this).apply {
-            text = "＋ Ajouter"
-            setOnClickListener { edit(-1) }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Button(this).apply {
-            text = if (Store.charactersAiTime(this@CharactersActivity, book.id) > 0) "↻ Actualiser (IA)" else "✨ IA"
-            setOnClickListener { generate() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Ui.button(this, "＋  Ajouter", Ui.Btn.OUTLINED) { edit(-1) }, Ui.rowParams(this, first = true))
+        val ai = if (Store.charactersAiTime(this, book.id) > 0) "↻  Actualiser (IA)" else "✨  Demander à l'IA"
+        row.addView(Ui.button(this, ai, Ui.Btn.TONAL) { generate() }, Ui.rowParams(this, first = false))
+        row.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 8))
         content.addView(row)
 
         // Dernière mise à jour par l'IA (la liste est gardée en mémoire)
