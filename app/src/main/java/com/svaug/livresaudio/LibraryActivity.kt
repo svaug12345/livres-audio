@@ -46,7 +46,12 @@ class LibraryActivity : AppCompatActivity() {
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Lecture ET écriture : l'écriture sert à « Supprimer les fichiers du téléphone ».
+            // (Si le sélecteur n'a accordé que la lecture, on se contente de la lecture.)
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }.onFailure { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             Store.setRootUri(this, uri)
             scan()
         }
@@ -63,6 +68,7 @@ class LibraryActivity : AppCompatActivity() {
             currentId = intent.getStringExtra(EXTRA_CURRENT),
             onClick = { choose(it, restart = false) },
             onLongClick = { showActions(it) },
+            onToggleDone = { Store.setDoneFolded(this, !Store.doneFolded(this)); show() },
         )
         b.list.adapter = adapter
         applyViewMode()
@@ -111,7 +117,12 @@ class LibraryActivity : AppCompatActivity() {
     private fun applyViewMode() {
         val grid = Store.gridView(this)
         adapter.grid = grid
-        b.list.layoutManager = if (grid) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        b.list.layoutManager = if (grid) GridLayoutManager(this, 2).apply {
+            // L'en-tête « Lus » occupe les 2 colonnes ; un livre, une seule
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (adapter.isHeader(position)) 2 else 1
+            }
+        } else LinearLayoutManager(this)
         b.btnView.setImageResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid)   // icône = l'autre mode
         val pad = Ui.dp(this, if (grid) 7 else 0)
         b.list.setPadding(pad, b.list.paddingTop, pad, b.list.paddingBottom)
@@ -173,7 +184,16 @@ class LibraryActivity : AppCompatActivity() {
         // En recherche : on cache les onglets et on montre les résultats de toutes les rubriques
         val searching = query.isNotBlank()
         if (searching) b.tabs.visibility = View.GONE
-        adapter.items = if (searching) search(query) else groups[currentTab] ?: emptyList()
+        if (searching) adapter.rows = search(query)
+        else {
+            // Les livres terminés descendent dans une section « Lus » en bas de l'onglet
+            // (repliable d'un appui sur son titre), pour ne garder en haut que ce qu'on écoute.
+            val all = groups[currentTab] ?: emptyList()
+            val (done, rest) = all.partition { Store.status(this, it.id) == Status.DONE }
+            val folded = Store.doneFolded(this)
+            adapter.rows = rest + (if (done.isEmpty()) emptyList()
+                else listOf(LibraryAdapter.DoneHeader(done.size, folded)) + (if (folded) emptyList() else done))
+        }
         adapter.notifyDataSetChanged()
 
         if (searching) {
@@ -301,6 +321,7 @@ class LibraryActivity : AppCompatActivity() {
             "Suivi" to BookActions.tracking(this, book, refresh),
         )
         if (book.isNas || book.parentId?.startsWith("nas:") == true) groups += "NAS" to nasOptions(book)
+        groups += "Supprimer" to listOf(Opt("🗑  Supprimer ce livre…") { deleteBook(book) })
         OptionsSheet.show(this, book.displayTitle, groups)
     }
 
@@ -351,6 +372,56 @@ class LibraryActivity : AppCompatActivity() {
         return list
     }
 
+    /**
+     * Supprimer un livre :
+     * - NAS : on le retire de la bibliothèque (les fichiers du NAS ne sont jamais touchés) ;
+     * - téléphone : au choix, le retirer en gardant les fichiers, ou effacer les fichiers (définitif).
+     */
+    private fun deleteBook(book: Book) {
+        if (book.isNas || book.parentId?.startsWith("nas:") == true) { confirmRemove(book); return }
+        val size = "${book.tracks.size} fichier" + if (book.tracks.size > 1) "s" else ""
+        AlertDialog.Builder(this)
+            .setTitle("Supprimer « ${book.displayTitle} »")
+            .setItems(arrayOf(
+                "Retirer de la bibliothèque (garder les fichiers)",
+                "Effacer les fichiers du téléphone ($size)",
+            )) { _, which ->
+                if (which == 0) removePhone(book, deleteFiles = false)
+                else AlertDialog.Builder(this)
+                    // Double confirmation : effacer des fichiers ne peut pas être annulé
+                    .setTitle("Effacer définitivement ?")
+                    .setMessage("Les $size de « ${book.displayTitle} » seront effacés du téléphone. " +
+                        "Impossible d'annuler.")
+                    .setPositiveButton("Effacer") { _, _ -> removePhone(book, deleteFiles = true) }
+                    .setNegativeButton("Annuler", null)
+                    .show()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** Retrait / effacement d'un livre du téléphone, hors du fil principal. */
+    private fun removePhone(book: Book, deleteFiles: Boolean) {
+        val app = applicationContext
+        Thread {
+            val r = runCatching { Library.removePhoneBook(app, book, deleteFiles) }
+            runOnUiThread {
+                r.onSuccess {
+                    Toast.makeText(this, if (deleteFiles) "Livre effacé du téléphone." else "Livre retiré de la bibliothèque.", Toast.LENGTH_SHORT).show()
+                }
+                r.onFailure { e ->
+                    // Cas typique : le dossier a été choisi avant cette version, en lecture seule
+                    val msg = if (e is SecurityException)
+                        "Android refuse l'effacement : l'appli n'a que le droit de lecture sur ce dossier.\n\n" +
+                            "Touche 📁 → « Dossier du téléphone » et choisis à nouveau le même dossier pour autoriser l'écriture, puis réessaie."
+                    else "Effacement impossible : ${e.message}"
+                    AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
+                }
+                show()
+            }
+        }.start()
+    }
+
     private fun confirmRemove(book: Book) {
         val folder = nasFolderId(book)
         AlertDialog.Builder(this)
@@ -371,25 +442,59 @@ class LibraryAdapter(
     val currentId: String?,
     private val onClick: (Book) -> Unit,
     private val onLongClick: (Book) -> Unit,
+    private val onToggleDone: () -> Unit,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    var items: List<Book> = emptyList()
+    /** En-tête de la section « Lus » (nombre de livres terminés, repliée ou non). */
+    data class DoneHeader(val count: Int, val folded: Boolean)
+
+    /** Les lignes affichées : des livres (Book) et, éventuellement, l'en-tête DoneHeader. */
+    var rows: List<Any> = emptyList()
+    /** Seulement les livres (sans l'en-tête). */
+    val items: List<Book> get() = rows.filterIsInstance<Book>()
     var grid = false
+
+    fun isHeader(position: Int) = rows.getOrNull(position) is DoneHeader
+
+    class HeaderVH(val t: android.widget.TextView) : RecyclerView.ViewHolder(t)
 
     class ListVH(val b: ItemBookBinding) : RecyclerView.ViewHolder(b.root)
     class GridVH(val b: ItemBookGridBinding) : RecyclerView.ViewHolder(b.root)
 
-    override fun getItemCount() = items.size
-    override fun getItemViewType(position: Int) = if (grid) 1 else 0
+    override fun getItemCount() = rows.size
+    override fun getItemViewType(position: Int) = if (isHeader(position)) 2 else if (grid) 1 else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inf = LayoutInflater.from(parent.context)
+        if (viewType == 2) {
+            // Titre de section « ✓ Lus (3) ▾ » : texte teal, trait fin au-dessus, toute la largeur
+            val ctx = parent.context
+            val d = ctx.resources.displayMetrics.density
+            val t = android.widget.TextView(ctx).apply {
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(ctx, R.color.accent))
+                setPadding((20 * d).toInt(), (22 * d).toInt(), (20 * d).toInt(), (10 * d).toInt())
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                val ripple = android.util.TypedValue().also {
+                    ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+                }.resourceId
+                setBackgroundResource(ripple)
+            }
+            return HeaderVH(t)
+        }
         return if (viewType == 1) GridVH(ItemBookGridBinding.inflate(inf, parent, false))
         else ListVH(ItemBookBinding.inflate(inf, parent, false))
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        val book = items[position]
+        if (holder is HeaderVH) {
+            val h = rows[position] as DoneHeader
+            holder.t.text = "✓  Lus (${h.count})   " + if (h.folded) "▸ afficher" else "▾"
+            holder.t.setOnClickListener { onToggleDone() }
+            return
+        }
+        val book = rows[position] as Book
         val ctx = holder.itemView.context
         val p = Store.progress(ctx, book.id)
         val f = book.fraction(p)

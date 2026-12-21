@@ -245,6 +245,18 @@ object Store {
     fun nasCovered(ctx: Context, path: String): Boolean =
         nasSelected(ctx).any { path == it || path.startsWith("$it/") }
 
+    /**
+     * Livres du TÉLÉPHONE retirés de la bibliothèque sans effacer leurs fichiers
+     * (identifiants de dossier, ou "split:…" pour un spectacle) : ils ne reviennent pas à l'actualisation.
+     */
+    fun phoneExcluded(ctx: Context): Set<String> = prefs(ctx).getStringSet("phone_excl", emptySet())!!.toSet()
+    fun addPhoneExcluded(ctx: Context, id: String) =
+        prefs(ctx).edit().putStringSet("phone_excl", phoneExcluded(ctx) + id).apply()
+
+    /** Section « Lus » en bas de chaque onglet de la bibliothèque : repliée ou dépliée (mémorisé). */
+    fun doneFolded(ctx: Context): Boolean = prefs(ctx).getBoolean("done_folded", false)
+    fun setDoneFolded(ctx: Context, f: Boolean) = prefs(ctx).edit().putBoolean("done_folded", f).apply()
+
     /** Livres ajoutés mais pas encore triés (onglet « À trier »). */
     fun inbox(ctx: Context): Set<String> = prefs(ctx).getStringSet("inbox", emptySet())!!.toSet()
     fun setInbox(ctx: Context, bookId: String, on: Boolean) {

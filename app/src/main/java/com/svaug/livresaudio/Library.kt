@@ -75,8 +75,9 @@ object Library {
         val excluded = Store.nasExcluded(ctx)
         // Livres du NAS : seulement ceux qui sont dans un dossier choisi et pas retirés
         // (nettoie aussi les anciennes analyses automatiques)
+        val phoneExcl = Store.phoneExcluded(ctx)
         fun keep(b: Book): Boolean {
-            if (!b.isNas) return true
+            if (!b.isNas) return b.id !in phoneExcl          // livre du téléphone retiré à la main
             val p = b.id.removePrefix("nas:")
             return p !in excluded && selected.any { p == it || p.startsWith("$it/") }
         }
@@ -94,7 +95,8 @@ object Library {
                     )
                 }
             } else listOf(b)
-        }.map { it.copy(customCover = Store.customCover(ctx, it.id), customTitle = Store.customTitle(ctx, it.id)) }
+        }.filter { it.id !in phoneExcl }                      // spectacle retiré à la main
+            .map { it.copy(customCover = Store.customCover(ctx, it.id), customTitle = Store.customTitle(ctx, it.id)) }
             .sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
     }
 
@@ -163,6 +165,44 @@ object Library {
         Store.setNasExcluded(ctx, Store.nasExcluded(ctx) + id.removePrefix("nas:"))
         Store.setInbox(ctx, id, false)
         synchronized(this) { raw = raw.filter { it.id != id } }
+        save(ctx)
+        rebuild(ctx)
+    }
+
+    /**
+     * Retire un livre du TÉLÉPHONE.
+     * - deleteFiles = false : il disparaît de la bibliothèque, ses fichiers restent (et il ne revient pas à l'actualisation) ;
+     * - deleteFiles = true  : ses fichiers sont effacés du téléphone (définitif).
+     * Pour un spectacle découpé (id "split:…"), il s'agit d'un seul fichier.
+     * À appeler HORS du fil principal (effacer un dossier peut prendre un moment).
+     * Lève une exception si Android refuse l'effacement (droit d'écriture sur le dossier non accordé).
+     */
+    fun removePhoneBook(ctx: Context, book: Book, deleteFiles: Boolean) {
+        val cr = ctx.contentResolver
+        val isSplit = book.id.startsWith(SPLIT)
+        if (deleteFiles) {
+            val root = Store.rootUri(ctx)?.toString()
+            if (isSplit || book.id == root) {
+                // Un fichier seul, ou des fichiers posés en vrac à la racine : on efface fichier par fichier
+                // (on ne supprime JAMAIS le dossier racine choisi)
+                book.tracks.forEach { DocumentsContract.deleteDocument(cr, Uri.parse(it.uri)) }
+            } else {
+                // Un dossier de livre : Android efface le dossier et tout ce qu'il contient
+                DocumentsContract.deleteDocument(cr, Uri.parse(book.id))
+            }
+        } else {
+            Store.addPhoneExcluded(ctx, book.id)
+        }
+        // On l'enlève aussi de la liste enregistrée (library.json)
+        synchronized(this) {
+            raw = if (isSplit) {
+                val uri = book.id.removePrefix(SPLIT)
+                if (deleteFiles) raw.map { b -> if (b.id == book.parentId) b.copy(tracks = b.tracks.filter { it.uri != uri }) else b }
+                    .filter { it.tracks.isNotEmpty() }
+                else raw
+            } else raw.filter { it.id != book.id }
+        }
+        Store.setHidden(ctx, book.id, false)
         save(ctx)
         rebuild(ctx)
     }
