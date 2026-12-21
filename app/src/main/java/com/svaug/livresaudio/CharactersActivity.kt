@@ -51,7 +51,9 @@ class CharactersActivity : AppCompatActivity() {
             // On affiche le % du livre atteint ; pour une ancienne mise à jour (sans %), le nom du fichier
             val pc = Store.charactersAiPercent(this, book.id)
             val at = if (pc >= 0) "à $pc % du livre" else "jusqu'à « ${Store.charactersAiTrack(this, book.id)} »"
-            content.addView(Ui.text(this, "Personnages vus $at (mis à jour par l'IA le $date)", 13, R.color.muted))
+            // « d'après le texte » : un livre numérique (EPUB) est associé, l'IA s'appuie sur les vraies pages
+            val src = if (Ebook.has(this, book)) ", d'après le texte" else ""
+            content.addView(Ui.text(this, "Personnages vus $at (mis à jour par l'IA le $date$src)", 13, R.color.muted))
         }
 
         if (list.isEmpty()) {

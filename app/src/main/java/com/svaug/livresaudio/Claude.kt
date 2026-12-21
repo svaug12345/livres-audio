@@ -345,9 +345,29 @@ Uniquement ce qui est dans ce texte. Texte simple en français, sans markdown, s
             - si on apprend plus tard le vrai nom d'un personnage, utilise ce nom ;
             - ajoute les nouveaux personnages rencontrés depuis.
         """.trimIndent()
+
+        // Livre numérique (EPUB) associé : l'IA s'appuie sur le VRAI texte au lieu de sa mémoire
+        // (sans ça, elle avait fait de Carl un « ancien mineur de charbon » alors qu'il est ex-garde-côte).
+        // On importe l'EPUB au passage s'il vient d'être posé dans le dossier (on est hors du fil principal).
+        val t = Ebook.autoImport(ctx, book)
+        val fromText = if (t == null) "" else {
+            val end = Ebook.charAt(ctx, book, t, trackIndex, positionMs)
+            // Même découpage que pour les résumés : parties déjà dépassées résumées (et gardées),
+            // puis le texte brut depuis la dernière partie résumée jusqu'à l'endroit où j'en suis.
+            val fullParts = ((end - RECENT_CHARS).coerceAtLeast(0)) / Ebook.PART_CHARS
+            val parts = partSummaries(ctx, book, t, fullParts)
+            val rawStart = Ebook.paragraphStart(t.content, fullParts * Ebook.PART_CHARS)
+            val earlier = if (parts.isEmpty()) "" else
+                "Résumé des parties précédentes :\n" + parts.mapIndexed { i, p -> "Partie ${i + 1} : $p" }.joinToString("\n") + "\n"
+            "Voici le texte du livre que j'ai entendu (la fin du texte = l'endroit où j'en suis).\n" + earlier +
+                "<<<\n${t.content.substring(rawStart, end.coerceAtLeast(rawStart))}\n>>>\n" +
+                "Appuie-toi UNIQUEMENT sur ces textes. Si une description de ma liste contredit le texte, corrige-la " +
+                "(sauf si elle dit « ajouté à la main »)."
+        }
         val prompt = """
             J'écoute « ${book.displayTitle} » (${cat.label.lowercase()}, en audio).
             ${whereAmI(book, trackIndex, positionMs)}
+$fromText
             Liste les personnages importants que j'ai pu rencontrer jusqu'ici, avec 1 à 2 phrases chacun
             pour me rappeler qui ils sont. Chaque personnage n'apparaît qu'une seule fois.
             NE DÉVOILE RIEN de ce qui se passe après ce point.
