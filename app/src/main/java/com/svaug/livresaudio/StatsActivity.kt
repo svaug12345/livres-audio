@@ -20,6 +20,12 @@ class StatsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("sheet")?.let { m ->
+            val long = "Résumé à 41 % du livre (fait le 22/12).\n\nL'histoire jusque-là :\n" +
+                "Un paragraphe de démonstration assez long pour occuper plusieurs lignes à l'écran du téléphone.\n".repeat(if (m == "long") 14 else 1) +
+                "À retenir :\n• Premier point\n• Dernier point du résumé"
+            window.decorView.post { AiTextSheet.show(this, "Jusqu'ici", long, false, refresh = {}, keepOpen = true) }
+        }
         val content = Ui.screen(this, "Statistiques")
         Library.load(this)
 
