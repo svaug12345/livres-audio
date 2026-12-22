@@ -25,6 +25,9 @@ Lecteur de livres audio pour Android, inspiré de Smart AudioBook Player.
 - Minuteur relancé à chaque lecture, secouer le téléphone = relancer, fondu sur la dernière minute + bip
 - Masquer un livre, compteur de lectures complètes (« Lu 2× »)
 
+## Nouveautés v1.19.1
+- Panneau des réponses de l'IA (« Jusqu'ici »…) : les boutons Écouter / Actualiser / Fermer restent toujours visibles, même avec un long résumé
+
 ## Nouveautés v1.19.0
 - **Supprimer un livre** (appui long → Supprimer) : retirer de la bibliothèque en gardant les fichiers, ou effacer les fichiers du téléphone (double confirmation). Livres du NAS : retirés de la bibliothèque, les fichiers du NAS ne sont jamais touchés.
 - **Section « Lus »** en bas de chaque onglet : les livres terminés y descendent automatiquement ; un appui sur son titre la replie ou la déplie (mémorisé).

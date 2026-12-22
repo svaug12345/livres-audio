@@ -11,6 +11,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -162,7 +164,10 @@ object AiTextSheet {
             setFadingEdgeLength(dp(28))
             addView(body)
         }
-        root.addView(scroll)
+        // Poids 1 = c'est le SEUL élément élastique du panneau : s'il manque de la place, Android rétrécit
+        // le texte (qui défile) et jamais les boutons, qui gardent toute leur hauteur.
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         // Fin trait de séparation au-dessus des boutons
         root.addView(View(a).apply { setBackgroundColor(c(R.color.track)) },
@@ -192,13 +197,17 @@ object AiTextSheet {
         listen.setOnClickListener { if (Voice.speaking) Voice.stop(a) else play(); label() }
 
         dlg.setContentView(root)
+        // La barre de navigation d'Android (◀ ● ■) ne doit pas passer par-dessus les boutons.
+        // Android nous donne ici sa hauteur ; selon la version, le panneau (« design_bottom_sheet ») a déjà
+        // réservé cette place : on n'ajoute donc que ce qui MANQUE, pour ne pas la compter deux fois.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val already = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.paddingBottom ?: 0
+            bar.setPadding(dp(16), dp(12), dp(16), dp(16) + (nav - already).coerceAtLeast(0))
+            insets
+        }
         dlg.setOnDismissListener { Voice.stop(a) }      // fermer = arrêter la voix
         dlg.setOnShowListener {
-            // La barre de navigation d'Android (◀ ● ■) passait PAR-DESSUS les boutons :
-            // on ajoute sa hauteur sous les boutons pour qu'ils restent bien visibles et cliquables.
-            val nav = androidx.core.view.ViewCompat.getRootWindowInsets(a.window.decorView)
-                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-            bar.setPadding(dp(16), dp(12), dp(16), dp(16) + nav)
             // Le cadre par défaut du panneau devient transparent : c'est notre fond arrondi qui se voit
             dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -281,9 +290,18 @@ object AiTextSheet {
             setPadding(Ui.dp(ctx, 8), 0, Ui.dp(ctx, 8), 0)   // 3 boutons sur une ligne : moins de marge intérieure
         }
 
-    /** Zone qui défile mais ne dépasse jamais une hauteur maximale (sinon elle s'adapte au texte). */
+    /**
+     * Zone qui défile mais ne dépasse jamais une hauteur maximale (sinon elle s'adapte au texte).
+     * Si le panneau lui accorde MOINS que ce maximum, elle respecte cette limite : avant, elle l'ignorait
+     * et poussait les boutons hors de l'écran.
+     */
     private class MaxHeightScrollView(ctx: Context, private val maxH: Int) : ScrollView(ctx) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = MeasureSpec.getMode(heightMeasureSpec)
+            val allowed = if (mode == MeasureSpec.UNSPECIFIED) maxH else minOf(maxH, MeasureSpec.getSize(heightMeasureSpec))
+            // EXACTLY = hauteur imposée par le panneau ; sinon « au plus » cette hauteur
+            val newMode = if (mode == MeasureSpec.EXACTLY) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(allowed, newMode))
+        }
     }
 }
